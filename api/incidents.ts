@@ -269,7 +269,7 @@ async function generateSimulatedScenario(recentTitles: string[]): Promise<Simula
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: `Generate ONE realistic, unique 112 emergency call anywhere across Greater Hyderabad, India (vary across North, South, East, West, and Central Hyderabad).
 Vary the severity across runs:
 - ~50% CRITICAL (major fire, chemical leak, highway pileup with injuries, cardiac arrest, armed robbery)
@@ -335,7 +335,7 @@ async function triageWithGemini(transcript: string, address: string): Promise<Tr
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: `You are an expert 112 Computer-Aided Dispatch (CAD) AI in Hyderabad, India.
 Analyze this caller transcript at "${address}":
 "${transcript}"
@@ -394,7 +394,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try {
         const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
         const test = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-3.5-flash-lite",
           contents: "Reply with OK",
         });
         return res.status(200).json({
@@ -416,7 +416,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({
       ok: true,
       geminiConfigured: keyPresent,
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
     });
   }
 
