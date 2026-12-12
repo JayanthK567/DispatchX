@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { GoogleGenAI, Type } from "@google/genai";
-import { db } from "../db/index";
-import { incidentLogs, incidents } from "../db/schema";
+import { db } from "../db/index.js";
+import { incidentLogs, incidents } from "../db/schema.js";
 
 interface TriageResult {
   title: string;

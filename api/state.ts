@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { asc, desc, eq, isNull, ne } from "drizzle-orm";
-import { db } from "../db/index";
-import { assignments, incidentLogs, incidents, units } from "../db/schema";
+import { db } from "../db/index.js";
+import { assignments, incidentLogs, incidents, units } from "../db/schema.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "GET") {
