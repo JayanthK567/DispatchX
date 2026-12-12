@@ -3,6 +3,7 @@ import L from "leaflet";
 import {
   AlertTriangle,
   Building2,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -19,6 +20,8 @@ import {
   X,
 } from "lucide-react";
 
+type ServiceType = "EMS" | "FIRE" | "POLICE";
+
 interface Station {
   id: number;
   name: string;
@@ -31,7 +34,7 @@ interface Unit {
   id: number;
   stationId: number | null;
   callsign: string;
-  type: "EMS" | "FIRE" | "POLICE";
+  type: ServiceType;
   station: string;
   vehicleModel: string;
   plateNumber: string;
@@ -48,7 +51,8 @@ interface Incident {
   title: string;
   description: string;
   priority: "CRITICAL" | "HIGH" | "LOW";
-  requiredType: "EMS" | "FIRE" | "POLICE";
+  requiredType: ServiceType;
+  requiredTypes?: string;
   status: "PENDING" | "ACTIVE" | "RESOLVED";
   address: string;
   lat: number;
@@ -88,16 +92,22 @@ const HYDERABAD_ZONES = [
   { name: "Charminar / Laad Bazaar", lat: 17.3616, lng: 78.4747 },
   { name: "Kukatpally Housing Board (KPHB)", lat: 17.4933, lng: 78.3914 },
   { name: "Begumpet Flyover", lat: 17.4436, lng: 78.4673 },
-  { name: "Tank Bund, Hussain Sagar", lat: 17.4239, lng: 78.4738 },
+  { name: "Uppal Ring Road Junction", lat: 17.4022, lng: 78.5601 },
+  { name: "LB Nagar Cross Roads", lat: 17.3489, lng: 78.5504 },
+  { name: "IDA Cherlapally Phase II", lat: 17.4662, lng: 78.6075 },
 ];
 
-const SAMPLE_CALLS = [
-  "Two-wheeler skidded near the metro pillar, rider unconscious with head bleeding.",
-  "Thick black smoke coming out of a commercial kitchen on the 3rd floor, workers evacuating.",
-  "Multi-car collision blocking two lanes on the flyover, heavy fuel spill on road.",
-  "Elderly man collapsed with severe chest pain near the main entrance gate.",
-  "Electrical transformer sparking and catching fire next to parked vehicles.",
-];
+function getRequiredServices(inc: Incident): ServiceType[] {
+  const valid: ServiceType[] = ["EMS", "FIRE", "POLICE"];
+  if (inc.requiredTypes) {
+    const parsed = inc.requiredTypes
+      .split(",")
+      .map((s) => s.trim() as ServiceType)
+      .filter((s) => valid.includes(s));
+    if (parsed.length > 0) return Array.from(new Set(parsed));
+  }
+  return valid.includes(inc.requiredType) ? [inc.requiredType] : ["POLICE"];
+}
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371;
@@ -128,19 +138,20 @@ export default function App() {
   const [apiError, setApiError] = useState<string | null>(null);
 
   const [selectedIncidentId, setSelectedIncidentId] = useState<number | null>(null);
-  const [unitFilter, setUnitFilter] = useState<"ALL" | "EMS" | "FIRE" | "POLICE">("ALL");
+  const [unitFilter, setUnitFilter] = useState<"ALL" | ServiceType>("ALL");
   const [simulatedCoords, setSimulatedCoords] = useState<Record<number, [number, number]>>({});
   const [activeRoutes, setActiveRoutes] = useState<Record<number, [number, number][]>>({});
   const [dispatchingUnitId, setDispatchingUnitId] = useState<number | null>(null);
   const [overlapDropdown, setOverlapDropdown] = useState<OverlapDropdownData | null>(null);
   const [, setTick] = useState(0);
 
-  // AI Call Intake Modal State
+  // Manual Call Intake Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedZoneIdx, setSelectedZoneIdx] = useState(0);
   const [customCoords, setCustomCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [transcript, setTranscript] = useState(SAMPLE_CALLS[0]);
+  const [transcript, setTranscript] = useState("");
   const [submittingCall, setSubmittingCall] = useState(false);
+  const [simulatingCall, setSimulatingCall] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -204,6 +215,7 @@ export default function App() {
         lat: Number(e.latlng.lat.toFixed(5)),
         lng: Number(e.latlng.lng.toFixed(5)),
       });
+      setTranscript("");
       setIsModalOpen(true);
     });
 
@@ -264,14 +276,13 @@ export default function App() {
     [stations, units, incidents, simulatedCoords]
   );
 
-  // Render Department Offices, Assigned Units, Incidents & Routes
+  // Render Department Offices, En-Route Units, Incidents & Routes
   useEffect(() => {
     const group = layerGroupRef.current;
     const map = mapRef.current;
     if (!group || !map) return;
     group.clearLayers();
 
-    // 1. OSRM Road Route Polylines
     Object.values(activeRoutes).forEach((coords) => {
       if (coords.length > 1) {
         L.polyline(coords, {
@@ -283,7 +294,6 @@ export default function App() {
       }
     });
 
-    // 2. Department Office / Station Markers (Hospitals, Fire Stations, Police Stations)
     stations.forEach((st) => {
       const assignedAtBase = units.filter((u) => {
         const [uLat, uLng] = simulatedCoords[u.id] ?? [u.lat, u.lng];
@@ -327,7 +337,6 @@ export default function App() {
       });
     });
 
-    // 3. En-Route / Dispatched Vehicle Markers (shown individually once they leave their base station)
     units.forEach((unit) => {
       const [lat, lng] = simulatedCoords[unit.id] ?? [unit.lat, unit.lng];
       const homeStation = stations.find((s) => s.id === unit.stationId || s.name === unit.station);
@@ -336,7 +345,7 @@ export default function App() {
         Math.abs(lat - homeStation.lat) < 0.0004 &&
         Math.abs(lng - homeStation.lng) < 0.0004;
 
-      if (isAtHomeBase) return; // Grouped under its Station Drop-Down Box when parked at base
+      if (isAtHomeBase) return;
 
       const bgClass =
         unit.type === "EMS"
@@ -364,7 +373,6 @@ export default function App() {
       });
     });
 
-    // 4. Emergency Incident Pins
     incidents.forEach((inc) => {
       const icon = L.divIcon({
         className: "",
@@ -392,7 +400,20 @@ export default function App() {
     [incidents, selectedIncidentId]
   );
 
-  // Pan smoothly without changing user's current zoom level
+  // Track which service types are still unfulfilled for the selected incident
+  const selectedIncidentNeeded = useMemo(() => {
+    if (!selectedIncident) return { all: [] as ServiceType[], unfulfilled: [] as ServiceType[] };
+    const all = getRequiredServices(selectedIncident);
+    const dispatchedTypes = new Set(
+      assignments
+        .filter((a) => a.incidentId === selectedIncident.id)
+        .map((a) => units.find((u) => u.id === a.unitId)?.type)
+        .filter((t): t is ServiceType => Boolean(t))
+    );
+    const unfulfilled = all.filter((svc) => !dispatchedTypes.has(svc));
+    return { all, unfulfilled };
+  }, [selectedIncident, assignments, units]);
+
   const panToCoordinates = (lat: number, lng: number) => {
     if (!mapRef.current) return;
     setOverlapDropdown(null);
@@ -501,17 +522,13 @@ export default function App() {
     }
   };
 
-  const handleCreateIncident = async (override?: {
-    transcript: string;
-    address: string;
-    lat: number;
-    lng: number;
-  }) => {
+  const handleManualIntake = async () => {
+    if (!transcript.trim()) return;
     setSubmittingCall(true);
     try {
       const zone = HYDERABAD_ZONES[selectedZoneIdx];
-      const payload = override ?? {
-        transcript,
+      const payload = {
+        transcript: transcript.trim(),
         address: customCoords
           ? `Pinned Location (${customCoords.lat}, ${customCoords.lng})`
           : zone.name,
@@ -529,6 +546,7 @@ export default function App() {
         const data = await res.json();
         setIsModalOpen(false);
         setCustomCoords(null);
+        setTranscript("");
         await fetchState();
         if (data.incident?.id) {
           setSelectedIncidentId(data.incident.id);
@@ -539,31 +557,58 @@ export default function App() {
     }
   };
 
-  const handleQuickSimulate = () => {
-    const randomZone = HYDERABAD_ZONES[Math.floor(Math.random() * HYDERABAD_ZONES.length)];
-    const randomText = SAMPLE_CALLS[Math.floor(Math.random() * SAMPLE_CALLS.length)];
-    handleCreateIncident({
-      transcript: randomText,
-      address: randomZone.name,
-      lat: randomZone.lat + (Math.random() - 0.5) * 0.008,
-      lng: randomZone.lng + (Math.random() - 0.5) * 0.008,
-    });
+  const handleQuickSimulate = async () => {
+    setSimulatingCall(true);
+    try {
+      const res = await fetch("/api/incidents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "simulate" }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        await fetchState();
+        if (data.incident?.id) {
+          setSelectedIncidentId(data.incident.id);
+        }
+      }
+    } finally {
+      setSimulatingCall(false);
+    }
   };
 
   const sortedUnits = useMemo(() => {
     const filtered = units.filter((u) => unitFilter === "ALL" || u.type === unitFilter);
     if (!selectedIncident) return filtered;
 
+    const { all, unfulfilled } = selectedIncidentNeeded;
+
     return [...filtered].sort((a, b) => {
-      const aMatch = a.type === selectedIncident.requiredType && a.status === "AVAILABLE" ? 0 : 1;
-      const bMatch = b.type === selectedIncident.requiredType && b.status === "AVAILABLE" ? 0 : 1;
-      if (aMatch !== bMatch) return aMatch - bMatch;
+      const aTier =
+        a.status !== "AVAILABLE"
+          ? 3
+          : unfulfilled.includes(a.type)
+          ? 0
+          : all.includes(a.type)
+          ? 1
+          : 2;
+      const bTier =
+        b.status !== "AVAILABLE"
+          ? 3
+          : unfulfilled.includes(b.type)
+          ? 0
+          : all.includes(b.type)
+          ? 1
+          : 2;
+
+      if (aTier !== bTier) return aTier - bTier;
 
       const distA = haversineKm(a.lat, a.lng, selectedIncident.lat, selectedIncident.lng);
       const distB = haversineKm(b.lat, b.lng, selectedIncident.lat, selectedIncident.lng);
       return distA - distB;
     });
-  }, [units, unitFilter, selectedIncident]);
+  }, [units, unitFilter, selectedIncident, selectedIncidentNeeded]);
 
   const availableUnitsCount = units.filter((u) => u.status === "AVAILABLE").length;
 
@@ -602,21 +647,22 @@ export default function App() {
         <div className="flex items-center gap-2.5">
           <button
             onClick={handleQuickSimulate}
-            disabled={submittingCall}
+            disabled={simulatingCall}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:border-slate-600 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-            {submittingCall ? "Triaging..." : "Simulate 112 Call"}
+            {simulatingCall ? "Generating Call..." : "Simulate 112 Call"}
           </button>
           <button
             onClick={() => {
               setCustomCoords(null);
+              setTranscript("");
               setIsModalOpen(true);
             }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-500"
           >
             <Plus className="h-3.5 w-3.5" />
-            AI Call Intake
+            Manual Call Intake
           </button>
         </div>
       </header>
@@ -628,7 +674,7 @@ export default function App() {
       )}
 
       {/* Main 3-Column Workspace */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[330px_1fr_380px]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[340px_1fr_380px]">
         {/* Left Sidebar: Emergency Call Queue */}
         <section className="flex min-h-0 flex-col border-r border-slate-800 bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -647,10 +693,12 @@ export default function App() {
             )}
 
             {incidents.map((inc) => {
-              const assignedPlates = assignments
-                .filter((a) => a.incidentId === inc.id)
-                .map((a) => units.find((u) => u.id === a.unitId)?.plateNumber)
-                .filter(Boolean);
+              const incAssignments = assignments.filter((a) => a.incidentId === inc.id);
+              const assignedUnits = incAssignments
+                .map((a) => units.find((u) => u.id === a.unitId))
+                .filter((u): u is Unit => Boolean(u));
+              const dispatchedServiceTypes = new Set(assignedUnits.map((u) => u.type));
+              const neededServices = getRequiredServices(inc);
 
               const isSelected = selectedIncidentId === inc.id;
               const borderAccent =
@@ -680,13 +728,35 @@ export default function App() {
                     <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${badgeStyle}`}>
                       {inc.priority}
                     </span>
-                    <span className="rounded bg-slate-950 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
-                      REQ: {inc.requiredType}
-                    </span>
                     <span className="flex items-center gap-1 text-[11px] text-slate-400">
                       <Clock className="h-3 w-3" />
                       {formatElapsed(inc.createdAt)}
                     </span>
+                  </div>
+
+                  {/* Multi-Service Suggestion Pills */}
+                  <div className="mb-2 flex flex-wrap items-center gap-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">REQ:</span>
+                    {neededServices.map((svc) => {
+                      const fulfilled = dispatchedServiceTypes.has(svc);
+                      const pillColor = fulfilled
+                        ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
+                        : svc === "EMS"
+                        ? "border-emerald-500/40 bg-slate-950 text-emerald-300"
+                        : svc === "FIRE"
+                        ? "border-orange-500/40 bg-slate-950 text-orange-300"
+                        : "border-blue-500/40 bg-slate-950 text-blue-300";
+
+                      return (
+                        <span
+                          key={svc}
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${pillColor}`}
+                        >
+                          {fulfilled && <Check className="h-2.5 w-2.5" />}
+                          {svc}
+                        </span>
+                      );
+                    })}
                   </div>
 
                   <h3 className="mb-1 text-sm font-bold text-slate-100">{inc.title}</h3>
@@ -710,10 +780,10 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="mt-2.5 flex items-center justify-between border-t border-slate-700/70 pt-2">
-                    <span className="text-[11px] font-semibold text-blue-300">
-                      {assignedPlates.length > 0
-                        ? `Dispatched: ${assignedPlates.join(", ")}`
+                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-700/70 pt-2">
+                    <span className="truncate text-[11px] font-semibold text-blue-300">
+                      {assignedUnits.length > 0
+                        ? `Dispatched: ${assignedUnits.map((u) => u.plateNumber).join(", ")}`
                         : "Awaiting Unit Dispatch"}
                     </span>
                     <button
@@ -721,7 +791,7 @@ export default function App() {
                         e.stopPropagation();
                         handleResolve(inc.id);
                       }}
-                      className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                      className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
                     >
                       Resolve
                     </button>
@@ -736,7 +806,6 @@ export default function App() {
         <section className="relative h-full min-h-[320px] w-full overflow-hidden bg-slate-950">
           <div ref={mapContainerRef} className="h-full w-full" />
 
-          {/* Visual Drop-Down Box when clicking overlapping Offices / Vehicles / Calls */}
           {overlapDropdown && (
             <div
               onClick={(e) => e.stopPropagation()}
@@ -764,7 +833,6 @@ export default function App() {
               </div>
 
               <div className="max-h-72 divide-y divide-slate-800 overflow-y-auto">
-                {/* Overlapping Department Offices */}
                 {overlapDropdown.stations.map((st) => (
                   <div key={`st-${st.id}`} className="bg-slate-800/40 px-3 py-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
@@ -783,7 +851,6 @@ export default function App() {
                   </div>
                 ))}
 
-                {/* Overlapping Active Incidents */}
                 {overlapDropdown.incidents.map((inc) => (
                   <div
                     key={`inc-${inc.id}`}
@@ -800,12 +867,11 @@ export default function App() {
                       </span>
                     </div>
                     <div className="mt-0.5 text-[10px] text-slate-400">
-                      Click to select target incident
+                      Needs: {getRequiredServices(inc).join(" + ")}
                     </div>
                   </div>
                 ))}
 
-                {/* Overlapping / Assigned Vehicles at this Spot */}
                 {overlapDropdown.units.map((u) => (
                   <div
                     key={`unit-${u.id}`}
@@ -858,16 +924,22 @@ export default function App() {
               <Shield className="h-3 w-3" /> Police PS
             </span>
             <span className="text-slate-500">|</span>
-            <span>Click any station badge for drop-down</span>
+            <span>Click map to log manual call</span>
           </div>
         </section>
 
-        {/* Right Sidebar: Clean Fleet Roster (Only Type, Vehicle No, Distance, Crew, Equipment) */}
+        {/* Right Sidebar: Clean Fleet Roster */}
         <section className="flex min-h-0 flex-col border-l border-slate-800 bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Hyderabad Fleet</span>
             <span className="text-blue-400">
-              {selectedIncident ? `Target: #${selectedIncident.id}` : "Select Call"}
+              {selectedIncident
+                ? `Needs: ${
+                    selectedIncidentNeeded.unfulfilled.length > 0
+                      ? selectedIncidentNeeded.unfulfilled.join("+")
+                      : "All Covered"
+                  }`
+                : "Select Call"}
             </span>
           </div>
 
@@ -892,10 +964,15 @@ export default function App() {
               const distKm = selectedIncident
                 ? haversineKm(unit.lat, unit.lng, selectedIncident.lat, selectedIncident.lng)
                 : null;
-              const isRecommended =
+              const isPrimaryMatch =
                 selectedIncident &&
                 unit.status === "AVAILABLE" &&
-                unit.type === selectedIncident.requiredType;
+                selectedIncidentNeeded.unfulfilled.includes(unit.type);
+              const isSecondaryMatch =
+                selectedIncident &&
+                unit.status === "AVAILABLE" &&
+                !isPrimaryMatch &&
+                selectedIncidentNeeded.all.includes(unit.type);
 
               const typeBadge =
                 unit.type === "EMS"
@@ -912,9 +989,11 @@ export default function App() {
                     panToCoordinates(lat, lng);
                   }}
                   className={`cursor-pointer rounded-xl border p-2.5 transition ${
-                    isRecommended
-                      ? "border-blue-500/60 bg-blue-950/30"
-                      : "border-slate-800 bg-slate-800/60 hover:border-slate-700"
+                    isPrimaryMatch
+                      ? "border-blue-500/70 bg-blue-950/35"
+                      : isSecondaryMatch
+                      ? "border-slate-700 bg-slate-800/80"
+                      : "border-slate-800 bg-slate-800/50 hover:border-slate-700"
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -935,6 +1014,11 @@ export default function App() {
                           <span className="font-mono text-xs font-bold text-slate-100">
                             {unit.plateNumber}
                           </span>
+                          {isPrimaryMatch && (
+                            <span className="rounded bg-blue-500/25 px-1.5 py-0.5 text-[9px] font-bold text-blue-300">
+                              NEEDED
+                            </span>
+                          )}
                         </div>
 
                         {unit.status === "AVAILABLE" ? (
@@ -955,7 +1039,6 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* Distance, Crew & Equipment */}
                       <div className="mt-1.5 flex items-center gap-3 text-[11px] text-slate-300">
                         <span className="font-semibold text-blue-300">
                           {distKm !== null ? `${distKm.toFixed(1)} km` : "-- km"}
@@ -1000,7 +1083,7 @@ export default function App() {
         </section>
       </main>
 
-      {/* AI Call Intake Modal */}
+      {/* Manual Call Intake Modal */}
       {isModalOpen && (
         <div
           onClick={() => setIsModalOpen(false)}
@@ -1012,8 +1095,8 @@ export default function App() {
           >
             <div className="flex items-center justify-between">
               <strong className="flex items-center gap-2 text-sm font-bold text-slate-100">
-                <Sparkles className="h-4 w-4 text-blue-400" />
-                Gemini AI 112 Call Triage
+                <Plus className="h-4 w-4 text-blue-400" />
+                Manual 112 Call Intake
               </strong>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -1048,12 +1131,12 @@ export default function App() {
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-400">
-                Raw Caller Transcript (Gemini extracts Priority &amp; Unit Type)
+                Caller Report / Emergency Details
               </label>
               <textarea
                 value={transcript}
                 onChange={(e) => setTranscript(e.target.value)}
-                placeholder="Describe the emergency as reported by the caller..."
+                placeholder="Enter caller description (e.g., building fire on 3rd floor with 4 people trapped)..."
                 className="min-h-[92px] w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-100 focus:border-blue-500 focus:outline-none"
               />
             </div>
@@ -1067,10 +1150,10 @@ export default function App() {
               </button>
               <button
                 disabled={submittingCall || !transcript.trim()}
-                onClick={() => handleCreateIncident()}
+                onClick={handleManualIntake}
                 className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submittingCall ? "Running Gemini Triage..." : "Triage & Log Call"}
+                {submittingCall ? "Logging Call..." : "Log Emergency Call"}
               </button>
             </div>
           </div>
