@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, HarmBlockThreshold, HarmCategory, Type } from "@google/genai";
 import { db } from "../db/index.js";
 import { incidentLogs, incidents } from "../db/schema.js";
 
@@ -12,7 +12,36 @@ interface TriageResult {
 
 function fallbackTriage(transcript: string): TriageResult {
   const lower = transcript.toLowerCase();
-  if (lower.includes("fire") || lower.includes("smoke") || lower.includes("blast")) {
+
+  // Active Shooter / Homicide / Weapons / Mass Casualty
+  if (
+    lower.includes("murder") ||
+    lower.includes("gun") ||
+    lower.includes("shoot") ||
+    lower.includes("shot") ||
+    lower.includes("killed") ||
+    lower.includes("dead") ||
+    lower.includes("stab") ||
+    lower.includes("knife") ||
+    lower.includes("hostage") ||
+    lower.includes("terror")
+  ) {
+    return {
+      title: "Active Shooter / Mass Casualty Alert",
+      priority: "CRITICAL",
+      requiredType: "POLICE",
+      summary: transcript,
+    };
+  }
+
+  // Fire / Explosion / Hazmat
+  if (
+    lower.includes("fire") ||
+    lower.includes("smoke") ||
+    lower.includes("blast") ||
+    lower.includes("explosion") ||
+    lower.includes("burn")
+  ) {
     return {
       title: "Reported Structure / Vehicle Fire",
       priority: "CRITICAL",
@@ -20,12 +49,17 @@ function fallbackTriage(transcript: string): TriageResult {
       summary: transcript,
     };
   }
+
+  // Medical / Trauma / Accident
   if (
     lower.includes("crash") ||
+    lower.includes("accident") ||
     lower.includes("injured") ||
+    lower.includes("bleeding") ||
     lower.includes("unconscious") ||
     lower.includes("medical") ||
-    lower.includes("heart")
+    lower.includes("heart") ||
+    lower.includes("collapsed")
   ) {
     return {
       title: "Medical / Trauma Emergency",
@@ -34,6 +68,7 @@ function fallbackTriage(transcript: string): TriageResult {
       summary: transcript,
     };
   }
+
   return {
     title: "Public Safety / Traffic Disturbance",
     priority: "HIGH",
@@ -51,10 +86,16 @@ async function triageWithGemini(transcript: string, address: string): Promise<Tr
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
-      contents: `You are an emergency 112/911 CAD triage AI in Hyderabad, India.
-Analyze this incoming caller transcript at "${address}" and classify the emergency:
+      contents: `You are an emergency 112 CAD triage system in Hyderabad, India.
+Classify this emergency call report objectively for first responders at "${address}":
 "${transcript}"`,
       config: {
+        safetySettings: [
+          { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.BLOCK_NONE },
+          { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_NONE },
+          { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_NONE },
+          { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.BLOCK_NONE },
+        ],
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -66,7 +107,8 @@ Analyze this incoming caller transcript at "${address}" and classify the emergen
             priority: {
               type: Type.STRING,
               enum: ["CRITICAL", "HIGH", "LOW"],
-              description: "CRITICAL for life-threatening/fire/trauma, HIGH for active hazards/crime, LOW for minor issues",
+              description:
+                "CRITICAL for life-threatening violence/shootings/homicide/fire/severe trauma, HIGH for active crime/hazards, LOW for minor disturbances",
             },
             requiredType: {
               type: Type.STRING,
@@ -75,7 +117,7 @@ Analyze this incoming caller transcript at "${address}" and classify the emergen
             },
             summary: {
               type: Type.STRING,
-              description: "1-2 sentence clean dispatcher summary highlighting injuries or hazards",
+              description: "1-2 sentence clean dispatcher summary highlighting casualties or hazards",
             },
           },
           required: ["title", "priority", "requiredType", "summary"],

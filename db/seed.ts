@@ -4,7 +4,7 @@ import { db } from "./index.js";
 import { stations, units } from "./schema.js";
 
 async function seed() {
-  console.log("Seeding Hyderabad offices & assigned vehicles...");
+  console.log("Seeding Greater Hyderabad offices & assigned vehicles...");
 
   const legacyCallsigns = [
     "MED-101", "MED-102", "MED-103", "MED-104",
@@ -16,23 +16,32 @@ async function seed() {
   }
 
   const officeList = [
-    // Hospitals
+    // Hospitals (West, Central, East, South-East, North)
     { name: "Apollo Trauma Hub, Jubilee Hills", department: "HOSPITAL", lat: 17.4156, lng: 78.4126 },
     { name: "NIMS Emergency Wing, Punjagutta", department: "HOSPITAL", lat: 17.4216, lng: 78.4521 },
     { name: "Gandhi Hospital Casualty, Secunderabad", department: "HOSPITAL", lat: 17.4241, lng: 78.5048 },
     { name: "Care Hospital ORR Post, Gachibowli", department: "HOSPITAL", lat: 17.4265, lng: 78.3746 },
+    { name: "Uppal Trauma & Emergency Hub", department: "HOSPITAL", lat: 17.4018, lng: 78.5602 },
+    { name: "Kamineni Hospitals, LB Nagar", department: "HOSPITAL", lat: 17.3508, lng: 78.5514 },
+    { name: "Russh Emergency Center, Kompally", department: "HOSPITAL", lat: 17.5162, lng: 78.4815 },
 
-    // Fire Stations
+    // Fire Stations (West, Central, East, South-East)
     { name: "Madhapur Fire & Rescue Station", department: "FIRE_DEPT", lat: 17.4483, lng: 78.3915 },
     { name: "Jubilee Hills Fire Outpost", department: "FIRE_DEPT", lat: 17.4239, lng: 78.4312 },
     { name: "Secunderabad Central Fire Station", department: "FIRE_DEPT", lat: 17.4416, lng: 78.4872 },
+    { name: "Nacharam & Cherlapally Fire Station", department: "FIRE_DEPT", lat: 17.4348, lng: 78.5635 },
+    { name: "LB Nagar Fire & Rescue Station", department: "FIRE_DEPT", lat: 17.3457, lng: 78.5522 },
 
-    // Police Stations
+    // Police Stations (Hyderabad, Cyberabad & Rachakonda Commissionerates)
     { name: "Gachibowli PS (Cyberabad)", department: "POLICE_STATION", lat: 17.4401, lng: 78.3489 },
     { name: "Banjara Hills PS (West Zone)", department: "POLICE_STATION", lat: 17.4138, lng: 78.4485 },
     { name: "Begumpet PS (North Zone)", department: "POLICE_STATION", lat: 17.4447, lng: 78.4664 },
     { name: "Kukatpally Housing Board PS", department: "POLICE_STATION", lat: 17.4948, lng: 78.3996 },
     { name: "Charminar PS (South Zone)", department: "POLICE_STATION", lat: 17.3616, lng: 78.4747 },
+    { name: "Kushaiguda & Cherlapally PS", department: "POLICE_STATION", lat: 17.4628, lng: 78.6032 },
+    { name: "Uppal PS (Rachakonda)", department: "POLICE_STATION", lat: 17.4058, lng: 78.5591 },
+    { name: "LB Nagar PS (Rachakonda)", department: "POLICE_STATION", lat: 17.3492, lng: 78.5485 },
+    { name: "Alwal & Sainikpuri PS", department: "POLICE_STATION", lat: 17.5015, lng: 78.5082 },
   ];
 
   const stationMap = new Map<string, { id: number; lat: number; lng: number }>();
@@ -121,6 +130,46 @@ async function seed() {
       equipment: "Transport Ventilator, Burn Care Kit",
       imageUrl: "/vehicles/ems-als.svg",
     },
+    {
+      callsign: "108-ALS-UP1",
+      type: "EMS",
+      station: "Uppal Trauma & Emergency Hub",
+      vehicleModel: "Force Traveller 3350 ALS",
+      plateNumber: "TG 08 UB 3108",
+      crewCount: 3,
+      equipment: "ICU Ventilator, Defibrillator, Trauma Kit",
+      imageUrl: "/vehicles/ems-als.svg",
+    },
+    {
+      callsign: "108-BLS-UP2",
+      type: "EMS",
+      station: "Uppal Trauma & Emergency Hub",
+      vehicleModel: "Tata Winger BLS",
+      plateNumber: "TG 08 UB 3109",
+      crewCount: 2,
+      equipment: "AED, Oxygen Cylinder, Folding Stretcher",
+      imageUrl: "/vehicles/ems-bls.svg",
+    },
+    {
+      callsign: "108-ALS-LB1",
+      type: "EMS",
+      station: "Kamineni Hospitals, LB Nagar",
+      vehicleModel: "Force Traveller 3350 ALS",
+      plateNumber: "TS 11 UA 7701",
+      crewCount: 3,
+      equipment: "Cardiac Monitor, Ventilator, Infusion Pump",
+      imageUrl: "/vehicles/ems-als.svg",
+    },
+    {
+      callsign: "108-BLS-KM1",
+      type: "EMS",
+      station: "Russh Emergency Center, Kompally",
+      vehicleModel: "Tata Winger BLS",
+      plateNumber: "TG 08 UC 6204",
+      crewCount: 2,
+      equipment: "AED, Spinal Board, First-Aid Trauma Pack",
+      imageUrl: "/vehicles/ems-bls.svg",
+    },
 
     // Fire Station Assigned Units
     {
@@ -172,6 +221,36 @@ async function seed() {
       crewCount: 4,
       equipment: "Hydraulic Spreader, Thermal Imager",
       imageUrl: "/vehicles/fire-riv.svg",
+    },
+    {
+      callsign: "TG-FR-NCH1",
+      type: "FIRE",
+      station: "Nacharam & Cherlapally Fire Station",
+      vehicleModel: "Ashok Leyland Industrial Foam Tender",
+      plateNumber: "TG 08 FA 0401",
+      crewCount: 6,
+      equipment: "4000L Foam/Water, Chemical Hazmat Gear",
+      imageUrl: "/vehicles/fire-tender.svg",
+    },
+    {
+      callsign: "TG-FR-NCH2",
+      type: "FIRE",
+      station: "Nacharam & Cherlapally Fire Station",
+      vehicleModel: "Mahindra Bolero RIV",
+      plateNumber: "TG 08 FA 0405",
+      crewCount: 4,
+      equipment: "Water Mist Cannon, Breathing Apparatus",
+      imageUrl: "/vehicles/fire-riv.svg",
+    },
+    {
+      callsign: "TG-FR-LBN1",
+      type: "FIRE",
+      station: "LB Nagar Fire & Rescue Station",
+      vehicleModel: "Ashok Leyland 4500L Tender",
+      plateNumber: "TS 11 FA 0510",
+      crewCount: 6,
+      equipment: "4500L Tank, Extension Ladder, Rescue Saw",
+      imageUrl: "/vehicles/fire-tender.svg",
     },
 
     // Police Station Assigned Units
@@ -245,6 +324,56 @@ async function seed() {
       equipment: "PA Loudhailer, Body Cams, Crowd Kit",
       imageUrl: "/vehicles/police-patrol.svg",
     },
+    {
+      callsign: "RCK-INT-08",
+      type: "POLICE",
+      station: "Kushaiguda & Cherlapally PS",
+      vehicleModel: "Toyota Innova Tactical Interceptor",
+      plateNumber: "TG 08 PA 6102",
+      crewCount: 4,
+      equipment: "Tactical Response Kit, VHF Radio, Med Pack",
+      imageUrl: "/vehicles/police-interceptor.svg",
+    },
+    {
+      callsign: "RCK-PCR-09",
+      type: "POLICE",
+      station: "Kushaiguda & Cherlapally PS",
+      vehicleModel: "Mahindra Bolero Rakshak",
+      plateNumber: "TG 08 PA 6105",
+      crewCount: 4,
+      equipment: "Perimeter Barricades, Searchlight, Body Cams",
+      imageUrl: "/vehicles/police-patrol.svg",
+    },
+    {
+      callsign: "RCK-PCR-10",
+      type: "POLICE",
+      station: "Uppal PS (Rachakonda)",
+      vehicleModel: "Mahindra Bolero Rakshak",
+      plateNumber: "TG 08 PA 7210",
+      crewCount: 4,
+      equipment: "VHF Radio, Breathalyzer, Traffic Cones",
+      imageUrl: "/vehicles/police-patrol.svg",
+    },
+    {
+      callsign: "RCK-INT-11",
+      type: "POLICE",
+      station: "LB Nagar PS (Rachakonda)",
+      vehicleModel: "Toyota Innova Highway Interceptor",
+      plateNumber: "TS 11 PA 8304",
+      crewCount: 4,
+      equipment: "ANPR Roof Cam, Spike Strip, First-Aid Kit",
+      imageUrl: "/vehicles/police-interceptor.svg",
+    },
+    {
+      callsign: "CYB-PCR-12",
+      type: "POLICE",
+      station: "Alwal & Sainikpuri PS",
+      vehicleModel: "Mahindra Bolero Rakshak",
+      plateNumber: "TG 08 PA 9104",
+      crewCount: 4,
+      equipment: "MDT Terminal, Body Cams, Rescue Kit",
+      imageUrl: "/vehicles/police-patrol.svg",
+    },
   ];
 
   for (const unit of fleet) {
@@ -274,7 +403,7 @@ async function seed() {
       });
   }
 
-  console.log("12 Hyderabad offices & 19 vehicles synced!");
+  console.log("21 Greater Hyderabad offices & 31 vehicles synced!");
 }
 
 seed().catch((err) => {
