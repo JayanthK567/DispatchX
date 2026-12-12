@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { asc, desc, eq, isNull, ne } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { assignments, incidentLogs, incidents, units } from "../db/schema.js";
+import { assignments, incidentLogs, incidents, stations, units } from "../db/schema.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "GET") {
@@ -9,8 +9,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const [allUnits, activeIncidents, resolvedIncidents, activeAssignments, recentLogs] =
+    const [allStations, allUnits, activeIncidents, resolvedIncidents, activeAssignments, recentLogs] =
       await Promise.all([
+        db.select().from(stations).orderBy(asc(stations.id)),
         db.select().from(units).orderBy(asc(units.id)),
         db
           .select()
@@ -23,6 +24,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ]);
 
     return res.status(200).json({
+      stations: allStations,
       units: allUnits,
       incidents: activeIncidents,
       resolvedCount: resolvedIncidents.length,

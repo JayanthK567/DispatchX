@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Crosshair,
   Flame,
@@ -17,8 +19,17 @@ import {
   X,
 } from "lucide-react";
 
+interface Station {
+  id: number;
+  name: string;
+  department: "HOSPITAL" | "FIRE_DEPT" | "POLICE_STATION";
+  lat: number;
+  lng: number;
+}
+
 interface Unit {
   id: number;
+  stationId: number | null;
   callsign: string;
   type: "EMS" | "FIRE" | "POLICE";
   station: string;
@@ -57,6 +68,16 @@ interface IncidentLog {
   incidentId: number;
   message: string;
   createdAt: string;
+}
+
+interface OverlapDropdownData {
+  lat: number;
+  lng: number;
+  x: number;
+  y: number;
+  stations: Station[];
+  units: Unit[];
+  incidents: Incident[];
 }
 
 const HYDERABAD_ZONES = [
@@ -98,6 +119,7 @@ function formatElapsed(isoDate: string): string {
 }
 
 export default function App() {
+  const [stations, setStations] = useState<Station[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -110,6 +132,7 @@ export default function App() {
   const [simulatedCoords, setSimulatedCoords] = useState<Record<number, [number, number]>>({});
   const [activeRoutes, setActiveRoutes] = useState<Record<number, [number, number][]>>({});
   const [dispatchingUnitId, setDispatchingUnitId] = useState<number | null>(null);
+  const [overlapDropdown, setOverlapDropdown] = useState<OverlapDropdownData | null>(null);
   const [, setTick] = useState(0);
 
   // AI Call Intake Modal State
@@ -134,6 +157,7 @@ export default function App() {
       }
       const data = await res.json();
       setApiError(null);
+      setStations(data.stations ?? []);
       setUnits(data.units ?? []);
       setIncidents(data.incidents ?? []);
       setAssignments(data.assignments ?? []);
@@ -175,11 +199,16 @@ export default function App() {
     }).addTo(map);
 
     map.on("click", (e: L.LeafletMouseEvent) => {
+      setOverlapDropdown(null);
       setCustomCoords({
         lat: Number(e.latlng.lat.toFixed(5)),
         lng: Number(e.latlng.lng.toFixed(5)),
       });
       setIsModalOpen(true);
+    });
+
+    map.on("movestart zoomstart", () => {
+      setOverlapDropdown(null);
     });
 
     layerGroupRef.current = L.layerGroup().addTo(map);
@@ -197,12 +226,52 @@ export default function App() {
     };
   }, []);
 
-  // Render Markers & Active OSRM Route Polylines (Never touches map zoom or center)
+  // Helper: Find all overlapping stations, units, and incidents near a clicked point
+  const openOverlapMenuAt = useCallback(
+    (lat: number, lng: number) => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      const clickPt = map.latLngToContainerPoint([lat, lng]);
+      const RADIUS_PX = 34;
+
+      const nearbyStations = stations.filter((s) => {
+        const pt = map.latLngToContainerPoint([s.lat, s.lng]);
+        return clickPt.distanceTo(pt) <= RADIUS_PX;
+      });
+
+      const nearbyUnits = units.filter((u) => {
+        const [uLat, uLng] = simulatedCoords[u.id] ?? [u.lat, u.lng];
+        const pt = map.latLngToContainerPoint([uLat, uLng]);
+        return clickPt.distanceTo(pt) <= RADIUS_PX;
+      });
+
+      const nearbyIncidents = incidents.filter((inc) => {
+        const pt = map.latLngToContainerPoint([inc.lat, inc.lng]);
+        return clickPt.distanceTo(pt) <= RADIUS_PX;
+      });
+
+      setOverlapDropdown({
+        lat,
+        lng,
+        x: clickPt.x,
+        y: clickPt.y,
+        stations: nearbyStations,
+        units: nearbyUnits,
+        incidents: nearbyIncidents,
+      });
+    },
+    [stations, units, incidents, simulatedCoords]
+  );
+
+  // Render Department Offices, Assigned Units, Incidents & Routes
   useEffect(() => {
     const group = layerGroupRef.current;
-    if (!group) return;
+    const map = mapRef.current;
+    if (!group || !map) return;
     group.clearLayers();
 
+    // 1. OSRM Road Route Polylines
     Object.values(activeRoutes).forEach((coords) => {
       if (coords.length > 1) {
         L.polyline(coords, {
@@ -214,64 +283,109 @@ export default function App() {
       }
     });
 
-    incidents.forEach((inc) => {
+    // 2. Department Office / Station Markers (Hospitals, Fire Stations, Police Stations)
+    stations.forEach((st) => {
+      const assignedAtBase = units.filter((u) => {
+        const [uLat, uLng] = simulatedCoords[u.id] ?? [u.lat, u.lng];
+        return Math.abs(uLat - st.lat) < 0.0004 && Math.abs(uLng - st.lng) < 0.0004;
+      });
+
+      const isHospital = st.department === "HOSPITAL";
+      const isFire = st.department === "FIRE_DEPT";
+
+      const badgeBg = isHospital
+        ? "bg-emerald-950 border-emerald-400 text-emerald-300"
+        : isFire
+        ? "bg-orange-950 border-orange-400 text-orange-300"
+        : "bg-blue-950 border-blue-400 text-blue-300";
+
+      const symbolSvg = isHospital
+        ? `<svg class="h-3.5 w-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 6v12M6 12h12"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>`
+        : isFire
+        ? `<svg class="h-3.5 w-3.5 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`
+        : `<svg class="h-3.5 w-3.5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`;
+
+      const shortLabel = isHospital ? "HOSPITAL" : isFire ? "FIRE STN" : "POLICE PS";
+
       const icon = L.divIcon({
         className: "",
         html: `
-          <div class="relative flex h-5 w-5 items-center justify-center">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75"></span>
-            <span class="relative inline-flex rounded-full h-4 w-4 bg-red-600 border-2 border-white shadow-lg"></span>
+          <div class="${badgeBg} flex items-center gap-1 rounded-lg border-2 px-2 py-1 text-[10px] font-extrabold shadow-lg whitespace-nowrap cursor-pointer">
+            ${symbolSvg}
+            <span>${shortLabel}</span>
+            <span class="ml-0.5 rounded bg-white/15 px-1 text-[9px] text-white">▼ ${assignedAtBase.length}</span>
           </div>
         `,
-        iconSize: [20, 20],
-        iconAnchor: [10, 10],
+        iconSize: [106, 26],
+        iconAnchor: [53, 13],
       });
 
-      const marker = L.marker([inc.lat, inc.lng], { icon })
-        .bindPopup(
-          `<div class="text-slate-900 text-xs"><strong>${inc.title}</strong><br/>${inc.address}<br/>Priority: <b>${inc.priority}</b></div>`
-        )
-        .addTo(group);
-
-      marker.on("click", () => setSelectedIncidentId(inc.id));
+      const marker = L.marker([st.lat, st.lng], { icon, zIndexOffset: 200 }).addTo(group);
+      marker.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        openOverlapMenuAt(st.lat, st.lng);
+      });
     });
 
+    // 3. En-Route / Dispatched Vehicle Markers (shown individually once they leave their base station)
     units.forEach((unit) => {
       const [lat, lng] = simulatedCoords[unit.id] ?? [unit.lat, unit.lng];
+      const homeStation = stations.find((s) => s.id === unit.stationId || s.name === unit.station);
+      const isAtHomeBase =
+        homeStation &&
+        Math.abs(lat - homeStation.lat) < 0.0004 &&
+        Math.abs(lng - homeStation.lng) < 0.0004;
+
+      if (isAtHomeBase) return; // Grouped under its Station Drop-Down Box when parked at base
+
       const bgClass =
         unit.type === "EMS"
           ? "bg-emerald-600"
           : unit.type === "FIRE"
           ? "bg-orange-600"
           : "bg-blue-600";
-      const ringClass = unit.status !== "AVAILABLE" ? "ring-2 ring-amber-400" : "";
 
       const icon = L.divIcon({
         className: "",
         html: `
-          <div class="${bgClass} ${ringClass} flex items-center gap-1 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-white shadow-md whitespace-nowrap">
-            <img src="${unit.imageUrl}" alt="${unit.callsign}" class="h-3.5 w-6 rounded-xs object-cover bg-slate-900" />
-            <span>${unit.callsign}</span>
+          <div class="${bgClass} ring-2 ring-amber-400 flex items-center gap-1 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-white shadow-md whitespace-nowrap cursor-pointer">
+            <img src="${unit.imageUrl}" alt="${unit.plateNumber}" class="h-3.5 w-6 rounded-xs object-cover bg-slate-900" />
+            <span>${unit.plateNumber}</span>
           </div>
         `,
-        iconSize: [96, 24],
-        iconAnchor: [48, 12],
+        iconSize: [110, 24],
+        iconAnchor: [55, 12],
       });
 
-      L.marker([lat, lng], { icon })
-        .bindPopup(
-          `<div class="text-slate-900 text-xs w-48">
-            <img src="${unit.imageUrl}" alt="${unit.vehicleModel}" class="w-full h-20 object-cover rounded mb-1.5 bg-slate-900" />
-            <div class="font-bold text-sm">${unit.callsign} • ${unit.plateNumber}</div>
-            <div class="font-semibold text-slate-700">${unit.vehicleModel}</div>
-            <div class="text-slate-600 mt-0.5">${unit.station}</div>
-            <div class="text-slate-600 mt-0.5">Crew: <b>${unit.crewCount}</b> • Status: <b>${unit.status}</b></div>
-            <div class="text-[11px] text-slate-500 mt-1">${unit.equipment}</div>
-          </div>`
-        )
-        .addTo(group);
+      const marker = L.marker([lat, lng], { icon, zIndexOffset: 400 }).addTo(group);
+      marker.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        openOverlapMenuAt(lat, lng);
+      });
     });
-  }, [units, incidents, simulatedCoords, activeRoutes]);
+
+    // 4. Emergency Incident Pins
+    incidents.forEach((inc) => {
+      const icon = L.divIcon({
+        className: "",
+        html: `
+          <div class="relative flex h-6 w-6 items-center justify-center cursor-pointer">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-4 w-4 bg-red-600 border-2 border-white shadow-lg"></span>
+          </div>
+        `,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+
+      const marker = L.marker([inc.lat, inc.lng], { icon, zIndexOffset: 500 }).addTo(group);
+      marker.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        setSelectedIncidentId(inc.id);
+        openOverlapMenuAt(inc.lat, inc.lng);
+      });
+    });
+  }, [stations, units, incidents, simulatedCoords, activeRoutes, openOverlapMenuAt]);
 
   const selectedIncident = useMemo(
     () => incidents.find((i) => i.id === selectedIncidentId) ?? null,
@@ -281,6 +395,7 @@ export default function App() {
   // Pan smoothly without changing user's current zoom level
   const panToCoordinates = (lat: number, lng: number) => {
     if (!mapRef.current) return;
+    setOverlapDropdown(null);
     mapRef.current.panTo([lat, lng], { animate: true, duration: 0.5 });
   };
 
@@ -350,6 +465,7 @@ export default function App() {
       });
 
       if (res.ok) {
+        setOverlapDropdown(null);
         animateUnitAlongRoute(unit.id, path);
         await fetchState();
       }
@@ -370,6 +486,7 @@ export default function App() {
     });
 
     if (res.ok) {
+      setOverlapDropdown(null);
       setSimulatedCoords((prev) => {
         const next = { ...prev };
         linkedUnitIds.forEach((uid) => delete next[uid]);
@@ -511,7 +628,7 @@ export default function App() {
       )}
 
       {/* Main 3-Column Workspace */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[330px_1fr_390px]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[330px_1fr_380px]">
         {/* Left Sidebar: Emergency Call Queue */}
         <section className="flex min-h-0 flex-col border-r border-slate-800 bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -530,9 +647,9 @@ export default function App() {
             )}
 
             {incidents.map((inc) => {
-              const assignedUnits = assignments
+              const assignedPlates = assignments
                 .filter((a) => a.incidentId === inc.id)
-                .map((a) => units.find((u) => u.id === a.unitId)?.callsign)
+                .map((a) => units.find((u) => u.id === a.unitId)?.plateNumber)
                 .filter(Boolean);
 
               const isSelected = selectedIncidentId === inc.id;
@@ -595,8 +712,8 @@ export default function App() {
 
                   <div className="mt-2.5 flex items-center justify-between border-t border-slate-700/70 pt-2">
                     <span className="text-[11px] font-semibold text-blue-300">
-                      {assignedUnits.length > 0
-                        ? `Dispatched: ${assignedUnits.join(", ")}`
+                      {assignedPlates.length > 0
+                        ? `Dispatched: ${assignedPlates.join(", ")}`
                         : "Awaiting Unit Dispatch"}
                     </span>
                     <button
@@ -615,15 +732,137 @@ export default function App() {
           </div>
         </section>
 
-        {/* Center: Live Hyderabad Tactical Map */}
-        <section className="relative h-full min-h-[320px] w-full bg-slate-950">
+        {/* Center: Live Hyderabad Tactical Map + Overlap Visual Drop-Down Box */}
+        <section className="relative h-full min-h-[320px] w-full overflow-hidden bg-slate-950">
           <div ref={mapContainerRef} className="h-full w-full" />
-          <div className="pointer-events-none absolute bottom-3.5 left-1/2 z-[1000] -translate-x-1/2 rounded-full border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-xs text-slate-300 shadow-lg backdrop-blur">
-            Tip: Click anywhere on the Hyderabad map to log a geo-pinned 112 emergency call
+
+          {/* Visual Drop-Down Box when clicking overlapping Offices / Vehicles / Calls */}
+          {overlapDropdown && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                left: Math.min(Math.max(12, overlapDropdown.x - 150), 560),
+                top: Math.min(Math.max(12, overlapDropdown.y + 18), 460),
+              }}
+              className="absolute z-[1200] w-80 overflow-hidden rounded-xl border border-slate-700 bg-slate-900/95 shadow-2xl backdrop-blur"
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/90 px-3 py-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                  <ChevronDown className="h-3.5 w-3.5 text-blue-400" />
+                  Location Stack (
+                  {overlapDropdown.stations.length +
+                    overlapDropdown.units.length +
+                    overlapDropdown.incidents.length}
+                  )
+                </span>
+                <button
+                  onClick={() => setOverlapDropdown(null)}
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="max-h-72 divide-y divide-slate-800 overflow-y-auto">
+                {/* Overlapping Department Offices */}
+                {overlapDropdown.stations.map((st) => (
+                  <div key={`st-${st.id}`} className="bg-slate-800/40 px-3 py-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
+                      <Building2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <span className="truncate">{st.name}</span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      {st.department.replace("_", " ")} •{" "}
+                      {
+                        units.filter(
+                          (u) => u.stationId === st.id || u.station === st.name
+                        ).length
+                      }{" "}
+                      Assigned Vehicle(s)
+                    </div>
+                  </div>
+                ))}
+
+                {/* Overlapping Active Incidents */}
+                {overlapDropdown.incidents.map((inc) => (
+                  <div
+                    key={`inc-${inc.id}`}
+                    onClick={() => {
+                      setSelectedIncidentId(inc.id);
+                      setOverlapDropdown(null);
+                    }}
+                    className="cursor-pointer bg-red-950/30 px-3 py-2 hover:bg-red-950/50"
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold text-red-300">
+                      <span className="truncate">{inc.title}</span>
+                      <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-[9px]">
+                        {inc.priority}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-slate-400">
+                      Click to select target incident
+                    </div>
+                  </div>
+                ))}
+
+                {/* Overlapping / Assigned Vehicles at this Spot */}
+                {overlapDropdown.units.map((u) => (
+                  <div
+                    key={`unit-${u.id}`}
+                    className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-800/60"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <img
+                        src={u.imageUrl}
+                        alt={u.plateNumber}
+                        className="h-8 w-14 shrink-0 rounded border border-slate-700 bg-slate-950 object-cover"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-bold text-slate-100">
+                          {u.plateNumber}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {u.type} • {u.crewCount} Crew
+                        </div>
+                      </div>
+                    </div>
+
+                    {u.status === "AVAILABLE" ? (
+                      <button
+                        disabled={!selectedIncident || dispatchingUnitId === u.id}
+                        onClick={() => handleDispatch(u)}
+                        className="shrink-0 rounded bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-500 disabled:opacity-40"
+                      >
+                        Dispatch
+                      </button>
+                    ) : (
+                      <span className="shrink-0 rounded bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                        {u.status}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Legend & Map Hint */}
+          <div className="pointer-events-none absolute bottom-3.5 left-1/2 z-[1000] flex -translate-x-1/2 items-center gap-3 rounded-full border border-slate-700 bg-slate-900/90 px-4 py-1.5 text-[11px] text-slate-300 shadow-lg backdrop-blur">
+            <span className="flex items-center gap-1 text-emerald-300">
+              <HeartPulse className="h-3 w-3" /> Hospital
+            </span>
+            <span className="flex items-center gap-1 text-orange-300">
+              <Flame className="h-3 w-3" /> Fire Dept
+            </span>
+            <span className="flex items-center gap-1 text-blue-300">
+              <Shield className="h-3 w-3" /> Police PS
+            </span>
+            <span className="text-slate-500">|</span>
+            <span>Click any station badge for drop-down</span>
           </div>
         </section>
 
-        {/* Right Sidebar: Fleet Roster with Vehicle Cards & Radio Feed */}
+        {/* Right Sidebar: Clean Fleet Roster (Only Type, Vehicle No, Distance, Crew, Equipment) */}
         <section className="flex min-h-0 flex-col border-l border-slate-800 bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Hyderabad Fleet</span>
@@ -648,7 +887,7 @@ export default function App() {
             ))}
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto p-2.5">
+          <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
             {sortedUnits.map((unit) => {
               const distKm = selectedIncident
                 ? haversineKm(unit.lat, unit.lng, selectedIncident.lat, selectedIncident.lng)
@@ -657,6 +896,13 @@ export default function App() {
                 selectedIncident &&
                 unit.status === "AVAILABLE" &&
                 unit.type === selectedIncident.requiredType;
+
+              const typeBadge =
+                unit.type === "EMS"
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                  : unit.type === "FIRE"
+                  ? "bg-orange-500/15 text-orange-300 border-orange-500/30"
+                  : "bg-blue-500/15 text-blue-300 border-blue-500/30";
 
               return (
                 <div
@@ -671,27 +917,24 @@ export default function App() {
                       : "border-slate-800 bg-slate-800/60 hover:border-slate-700"
                   }`}
                 >
-                  <div className="flex items-start gap-2.5">
-                    {/* Vehicle Image */}
+                  <div className="flex items-center gap-2.5">
                     <img
                       src={unit.imageUrl}
-                      alt={unit.vehicleModel}
-                      className="h-12 w-20 shrink-0 rounded-lg border border-slate-700 bg-slate-950 object-cover"
+                      alt={unit.plateNumber}
+                      className="h-11 w-18 shrink-0 rounded-lg border border-slate-700 bg-slate-950 object-cover"
                     />
 
-                    {/* Vehicle Identity & Station */}
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
-                          {unit.type === "EMS" && <HeartPulse className="h-3.5 w-3.5 text-emerald-400" />}
-                          {unit.type === "FIRE" && <Flame className="h-3.5 w-3.5 text-orange-400" />}
-                          {unit.type === "POLICE" && <Shield className="h-3.5 w-3.5 text-blue-400" />}
-                          <span>{unit.callsign}</span>
-                          {isRecommended && (
-                            <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] font-bold text-blue-300">
-                              MATCH
-                            </span>
-                          )}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-extrabold ${typeBadge}`}
+                          >
+                            {unit.type}
+                          </span>
+                          <span className="font-mono text-xs font-bold text-slate-100">
+                            {unit.plateNumber}
+                          </span>
                         </div>
 
                         {unit.status === "AVAILABLE" ? (
@@ -712,34 +955,21 @@ export default function App() {
                         )}
                       </div>
 
-                      <div className="mt-0.5 truncate text-[11px] font-medium text-slate-300">
-                        {unit.vehicleModel}
-                      </div>
-
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400">
-                        <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.2 font-mono text-slate-200">
-                          {unit.plateNumber}
+                      {/* Distance, Crew & Equipment */}
+                      <div className="mt-1.5 flex items-center gap-3 text-[11px] text-slate-300">
+                        <span className="font-semibold text-blue-300">
+                          {distKm !== null ? `${distKm.toFixed(1)} km` : "-- km"}
                         </span>
-                        <span className="truncate">{unit.station}</span>
+                        <span className="flex items-center gap-1 text-slate-300">
+                          <Users className="h-3 w-3 text-slate-400" />
+                          {unit.crewCount}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-1 truncate text-slate-400">
+                          <Wrench className="h-3 w-3 shrink-0 text-slate-500" />
+                          <span className="truncate">{unit.equipment}</span>
+                        </span>
                       </div>
                     </div>
-                  </div>
-
-                  {/* Crew, Equipment & Distance Footer */}
-                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-700/60 pt-1.5 text-[10px] text-slate-400">
-                    <span className="flex shrink-0 items-center gap-1 text-slate-300">
-                      <Users className="h-3 w-3 text-slate-400" />
-                      {unit.crewCount} Crew
-                    </span>
-                    <span className="flex min-w-0 items-center gap-1 truncate">
-                      <Wrench className="h-3 w-3 shrink-0 text-slate-500" />
-                      <span className="truncate">{unit.equipment}</span>
-                    </span>
-                    {distKm !== null && (
-                      <span className="shrink-0 font-semibold text-blue-300">
-                        {distKm.toFixed(1)} km
-                      </span>
-                    )}
                   </div>
                 </div>
               );
@@ -747,7 +977,7 @@ export default function App() {
           </div>
 
           {/* Radio Audit Log */}
-          <div className="flex h-48 shrink-0 flex-col border-t border-slate-800 bg-slate-950">
+          <div className="flex h-44 shrink-0 flex-col border-t border-slate-800 bg-slate-950">
             <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               <span>Tactical Radio Log</span>
               <span>CAD FEED</span>
