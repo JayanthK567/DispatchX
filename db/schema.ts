@@ -12,6 +12,11 @@ export const units = pgTable("units", {
   callsign: text("callsign").notNull().unique(),
   type: text("type").notNull(), // "EMS" | "FIRE" | "POLICE"
   station: text("station").notNull(),
+  vehicleModel: text("vehicle_model").notNull().default("Emergency Response Unit"),
+  plateNumber: text("plate_number").notNull().default("TG 09 PA 1120"),
+  crewCount: integer("crew_count").notNull().default(3),
+  equipment: text("equipment").notNull().default("Standard Tactical Kit"),
+  imageUrl: text("image_url").notNull().default("/vehicles/police-interceptor.svg"),
   status: text("status").notNull().default("AVAILABLE"), // "AVAILABLE" | "DISPATCHED" | "ON_SCENE"
   lat: doublePrecision("lat").notNull(),
   lng: doublePrecision("lng").notNull(),
