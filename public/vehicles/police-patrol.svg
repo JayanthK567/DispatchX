@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 80" fill="none">
+  <rect width="160" height="80" rx="10" fill="#0f172a"/>
+  <rect x="66" y="16" width="12" height="5" rx="2" fill="#ef4444"/>
+  <rect x="78" y="16" width="12" height="5" rx="2" fill="#3b82f6"/>
+  <path d="M24 25h72l18 15h22c3 0 5 2 5 5v15H24V25z" fill="#1e3a8a"/>
+  <rect x="24" y="45" width="117" height="6" fill="#f8fafc"/>
+  <path d="M78 29h16l13 11H78V29z" fill="#38bdf8"/>
+  <rect x="34" y="29" width="36" height="11" rx="2" fill="#38bdf8"/>
+  <text x="48" y="50" fill="#1e3a8a" font-family="sans-serif" font-weight="900" font-size="7">RAKSHAK 112</text>
+  <circle cx="44" cy="63" r="9.5" fill="#1e293b" stroke="#94a3b8" stroke-width="3"/>
+  <circle cx="118" cy="63" r="9.5" fill="#1e293b" stroke="#94a3b8" stroke-width="3"/>
+</svg>

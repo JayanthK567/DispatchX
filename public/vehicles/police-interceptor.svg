@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 80" fill="none">
+  <rect width="160" height="80" rx="10" fill="#0f172a"/>
+  <rect x="68" y="18" width="12" height="5" rx="2" fill="#ef4444"/>
+  <rect x="80" y="18" width="12" height="5" rx="2" fill="#3b82f6"/>
+  <path d="M22 42l16-16h54l22 15h22c4 0 6 3 6 6v13H22V42z" fill="#f8fafc"/>
+  <path d="M44 29h24v11H35l9-11z" fill="#38bdf8"/>
+  <path d="M72 29h19l15 11H72V29z" fill="#38bdf8"/>
+  <rect x="22" y="46" width="120" height="6" fill="#1d4ed8"/>
+  <text x="58" y="44" fill="#1e3a8a" font-family="sans-serif" font-weight="900" font-size="9">TG POLICE</text>
+  <circle cx="44" cy="63" r="9.5" fill="#1e293b" stroke="#94a3b8" stroke-width="3"/>
+  <circle cx="118" cy="63" r="9.5" fill="#1e293b" stroke="#94a3b8" stroke-width="3"/>
+</svg>
