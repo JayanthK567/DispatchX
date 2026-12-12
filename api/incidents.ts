@@ -67,40 +67,40 @@ const DIVERSE_HYDERABAD_CALLS = [
     lng: 78.5504,
   },
   {
-    transcript: "Two rival groups clashing with iron rods and stones outside a late-night food court in Kukatpally; 3 people with severe head injuries.",
+    transcript: "Two rival groups clashing with iron rods outside a food court in Kukatpally; 3 people bleeding with head injuries.",
     address: "KPHB Main Road, Kukatpally, North-West Hyderabad",
     lat: 17.4912,
     lng: 78.3945,
   },
   {
-    transcript: "33kV substation transformer caught fire beside a residential apartment in Uppal; thick smoke filling staircase with elderly residents.",
+    transcript: "33kV substation transformer caught fire beside an apartment in Uppal; thick smoke filling staircase with elderly residents trapped.",
     address: "Uppal Ring Road, East Hyderabad",
     lat: 17.4038,
     lng: 78.5582,
   },
   {
-    transcript: "Speeding lorry lost control on PVNR Expressway ramp at Rajendranagar, ramming three bikes; multiple riders critically injured.",
-    address: "PVNR Expressway Pillar 240, Rajendranagar, South-West Hyderabad",
-    lat: 17.3412,
-    lng: 78.4265,
+    transcript: "Two cars collided at Begumpet flyover ramp causing heavy evening traffic gridlock; minor bumper damage and no injuries reported.",
+    address: "Begumpet Flyover, Central-North Hyderabad",
+    lat: 17.4436,
+    lng: 78.4673,
   },
   {
-    transcript: "Passenger train brake fire and heavy smoke reported near Alwal railway crossing; commuters evacuating onto road blocking traffic.",
-    address: "Alwal Railway Gate, Far North Hyderabad",
-    lat: 17.5032,
-    lng: 78.5064,
+    transcript: "Illegal sand-laden tipper truck broke down blocking two lanes on NH-65 near Miyapur; no fire and no injuries.",
+    address: "Miyapur Metro Terminal, NH-65, North-West Hyderabad",
+    lat: 17.4968,
+    lng: 78.3548,
   },
   {
-    transcript: "Loud DJ speakers and unauthorized street party blocking residential lane in Banjara Hills Road No. 12; no injuries reported.",
+    transcript: "Loud DJ speakers and unauthorized late-night street party blocking residential lane in Banjara Hills Road No. 12; no injuries reported.",
     address: "Road No. 12, Banjara Hills, Central-West Hyderabad",
     lat: 17.4123,
     lng: 78.4392,
   },
   {
-    transcript: "Basement garment godown ablaze in Begum Bazar narrow lane; thick black smoke and risk of collapse to neighboring buildings.",
-    address: "Begum Bazar, Afzal Gunj, South-Central Hyderabad",
-    lat: 17.3768,
-    lng: 78.4712,
+    transcript: "Abandoned bag and suspicious unattended motorcycle parked outside Abids GPO gate; area crowded with shoppers, no blast or injuries.",
+    address: "Abids GPO Circle, Central Hyderabad",
+    lat: 17.3914,
+    lng: 78.4765,
   },
 ];
 
@@ -113,6 +113,15 @@ function normalizeServices(services: unknown, fallback: ServiceType[] = ["POLICE
   return unique.length > 0 ? unique : fallback;
 }
 
+function stripNegations(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(
+      /\b(no|without|zero|none|not|nobody)\s+(active\s+)?(injur\w*|casualt\w*|fire\w*|flame\w*|smoke|weapon\w*|gun\w*|bleed\w*|hurt|damage|victim\w*|trap\w*|blast\w*)/g,
+      " "
+    );
+}
+
 function dynamicFallbackTriage(
   transcript: string,
   address: string,
@@ -120,15 +129,17 @@ function dynamicFallbackTriage(
 ): TriageResult {
   const clean = transcript.trim().replace(/\s+/g, " ");
   const lower = clean.toLowerCase();
+  const positiveText = stripNegations(clean);
   const shortLocation = address.split(",")[0].trim();
 
+  // 1. False / Prank Calls -> LOW
   if (/fake call|prank|nothing happened|false alarm|test call|wrong number|no emergency/.test(lower)) {
     return {
       title: `Unverified / False Call — ${shortLocation}`,
       priority: "LOW",
       requiredTypes: ["POLICE"],
-      summary: `Caller indicates no active emergency at ${address} ("${clean}").`,
-      recommendation: "Hold emergency fleet; dispatch 1 local PCR only if field verification is needed.",
+      summary: `Caller reports no active emergency at ${address} ("${clean}").`,
+      recommendation: "Hold emergency fleet; log caller ID and assign 1 local beat patrol only if routine check is needed.",
       source: "FALLBACK",
       fallbackReason,
     };
@@ -138,48 +149,71 @@ function dynamicFallbackTriage(
   const tags: string[] = [];
   const actions: string[] = [];
 
-  const hasShootingOrWeapon = /murder|gun|shoot|shot|bullet|rifle|pistol|stab|knife|hostage|terror|armed/.test(lower);
-  const hasGangOrViolence = /gang|mob|riot|brawl|assault|fight|attack|robbery|looting|clash/.test(lower);
-  const hasFire = /fire|flames|burning|smoke|blast|explod|explosion|cylinder|short circuit|transformer/.test(lower);
-  const hasHazmat = /chemical|ammonia|gas leak|toxic|acid|fuel leak|petrol|diesel|fumes|tanker/.test(lower);
-  const hasCollapse = /collapse|trapped|pinned|debris|scaffolding|building fell|wall fell/.test(lower);
-  const hasTraumaOrMedical = /injur|bleed|unconscious|heart|cardiac|breath|burn|fracture|hit|ramm|dead|killed|casualt|worker|cpr/.test(lower);
-  const hasTrafficBlock = /crash|collision|pileup|car|bus|truck|lorry|bike|auto|road.*block|blocked|flyover|highway|expressway/.test(lower);
-  const hasNoiseOrMinor = /noise|loud|dj|speaker|party|diwali|firecracker|parking/.test(lower);
+  const hasShootingOrWeapon = /murder|gun|shoot|shot|bullet|rifle|pistol|stab|knife|hostage|terror|armed/.test(positiveText);
+  const hasSuspiciousObject = /suspicious|unattended bag|bomb|explosive/.test(positiveText);
+  const hasGangOrViolence = /gang|mob|riot|brawl|assault|fight|attack|robbery|looting|clash/.test(positiveText);
+  const hasFire = /fire|flames|burning|smoke|blast|explod|explosion|cylinder|short circuit|transformer/.test(positiveText);
+  const hasHazmat = /chemical|ammonia|gas leak|toxic|acid|fuel leak|petrol|diesel|fumes|tanker/.test(positiveText);
+  const hasCollapse = /collapse|trapped|pinned|debris|scaffolding|building fell|wall fell/.test(positiveText);
+  const hasTraumaOrMedical = /injur|bleed|unconscious|heart|cardiac|breath|burn|fracture|ramm|dead|killed|casualt|cpr/.test(positiveText);
+  const hasTrafficOrObstruction = /crash|collision|pileup|gridlock|broke down|road.*block|blocked|flyover|highway|expressway/.test(positiveText);
+  const hasNoiseOrCivic = /noise|loud|dj|speaker|party|diwali|firecracker|parking/.test(positiveText);
 
   if (hasShootingOrWeapon) {
     services.add("POLICE");
     tags.push("Armed Threat");
-    actions.push("deploy armed Interceptor/PCR units to secure perimeter");
+    actions.push("deploy armed Tactical Interceptors to lock down perimeter & exit routes");
+  }
+  if (hasSuspiciousObject) {
+    services.add("POLICE");
+    tags.push("Suspicious Object Alert");
+    actions.push("send PCR units to cordon off area and request bomb disposal squad");
   }
   if (hasGangOrViolence) {
     services.add("POLICE");
-    tags.push("Violent Clash");
-    actions.push("dispatch multiple Rakshak patrol units for crowd containment");
+    tags.push("Violent Altercation");
+    actions.push("dispatch Rakshak patrol units with crowd-control gear");
   }
   if (hasFire || hasHazmat || hasCollapse) {
     services.add("FIRE");
     tags.push(hasHazmat ? "Hazmat / Fire" : hasCollapse ? "Structural Rescue" : "Active Fire");
-    actions.push("send Fire Water/Foam Tender & RIV rescue crew");
+    actions.push(
+      hasHazmat
+        ? "send Foam/Hazmat Tender & SCBA breathing crew"
+        : hasCollapse
+        ? "dispatch Fire Rescue Tender with hydraulic cutters"
+        : "send Fire Water Tender & RIV rapid suppression unit"
+    );
   }
   if (hasTraumaOrMedical || hasShootingOrWeapon || hasCollapse) {
     services.add("EMS");
     tags.push("Medical Trauma");
-    actions.push("dispatch nearest 108 ALS/BLS ambulance for casualty care");
+    actions.push("dispatch nearest 108 ALS ambulance for trauma stabilization");
   }
-  if (hasTrafficBlock || hasFire) {
+  if (hasTrafficOrObstruction || hasFire || hasHazmat) {
     services.add("POLICE");
-    if (hasTrafficBlock) {
-      tags.push("Highway / Roadway Incident");
-      actions.push("assign traffic PCR to divert oncoming vehicles");
+    if (hasTrafficOrObstruction && !hasShootingOrWeapon && !hasGangOrViolence) {
+      tags.push("Traffic Obstruction");
+      actions.push("send 1 Traffic PCR unit to clear lanes and divert oncoming vehicles");
+    } else if (hasFire || hasHazmat) {
+      actions.push("assign local PCR to secure outer cordon");
     }
   }
   if (services.size === 0) {
     services.add("POLICE");
-    tags.push(hasNoiseOrMinor ? "Civic / Noise Complaint" : "Field Check");
-    actions.push("route nearest beat patrol car to inspect and resolve");
+    if (hasNoiseOrCivic) {
+      tags.push("Noise / Civic Complaint");
+      actions.push("send 1 local Rakshak PCR with PA loudhailer to disperse crowd & shut down speakers");
+    } else {
+      tags.push("Routine Field Check");
+      actions.push("route 1 nearest patrol unit to inspect and report");
+    }
   }
 
+  // Strict 3-tier priority calibration:
+  // CRITICAL: life-threatening violence, active fire, hazmat, collapse, or confirmed medical trauma
+  // HIGH: non-injury traffic gridlock, suspicious unattended items, or minor property damage
+  // LOW: noise/DJ complaints, parking disputes, or minor civic disturbances with zero injuries
   const isCritical =
     hasShootingOrWeapon ||
     hasFire ||
@@ -188,17 +222,23 @@ function dynamicFallbackTriage(
     hasTraumaOrMedical ||
     hasGangOrViolence;
 
-  const isLow = !isCritical && hasNoiseOrMinor && !hasTraumaOrMedical;
+  const isLow =
+    !isCritical &&
+    (hasNoiseOrCivic || (!hasTrafficOrObstruction && !hasSuspiciousObject));
+
+  const title = `${tags.slice(0, 2).join(" & ")} — ${shortLocation}`;
+  const formattedSentence = clean.charAt(0).toUpperCase() + clean.slice(1) + (clean.endsWith(".") ? "" : ".");
+  const recommendation =
+    actions.length > 0
+      ? `${actions[0].charAt(0).toUpperCase() + actions[0].slice(1)}${actions.length > 1 ? `; ${actions.slice(1).join("; ")}.` : "."}`
+      : "Dispatch 1 nearest patrol unit to inspect and resolve.";
 
   return {
-    title: `${tags.slice(0, 2).join(" & ")} — ${shortLocation}`,
+    title,
     priority: isCritical ? "CRITICAL" : isLow ? "LOW" : "HIGH",
     requiredTypes: Array.from(services),
-    summary: `112 report at ${address}: ${clean.charAt(0).toUpperCase() + clean.slice(1)}${clean.endsWith(".") ? "" : "."}`,
-    recommendation:
-      actions.length > 0
-        ? `Recommended: ${actions.join("; ")}.`
-        : "Recommended: Dispatch nearest available patrol unit to assess scene.",
+    summary: formattedSentence,
+    recommendation,
     source: "FALLBACK",
     fallbackReason,
   };
@@ -230,8 +270,12 @@ async function generateSimulatedScenario(recentTitles: string[]): Promise<Simula
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
-      contents: `Generate ONE completely original, realistic 112 emergency call anywhere across Greater Hyderabad, India (vary across North, South, East, West, and Central Hyderabad: e.g. Alwal, Cherlapally, Uppal, LB Nagar, Rajendranagar, Kondapur, Financial District, Madhapur, Kukatpally, Secunderabad, Charminar, Banjara Hills).
-Vary the scenario type (industrial chemical leak, multi-car ORR crash, commercial fire, cardiac arrest, armed crime, scaffolding collapse, transformer explosion, highway bus collision, minor noise complaint).
+      contents: `Generate ONE realistic, unique 112 emergency call anywhere across Greater Hyderabad, India (vary across North, South, East, West, and Central Hyderabad).
+Vary the severity across runs:
+- ~50% CRITICAL (major fire, chemical leak, highway pileup with injuries, cardiac arrest, armed robbery)
+- ~30% HIGH (non-injury traffic gridlock, suspicious unattended bag, breakdown blocking flyover, minor fender-bender)
+- ~20% LOW (loud DJ party, unauthorized street noise, minor parking dispute with no injuries)
+Ensure requiredTypes and recommendation match the exact severity (never send EMS if there are no injuries!).
 Do NOT repeat these recent headlines: ${recentTitles.join(" | ") || "None"}.`,
       config: {
         temperature: 1.2,
@@ -240,14 +284,14 @@ Do NOT repeat these recent headlines: ${recentTitles.join(" | ") || "None"}.`,
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            title: { type: Type.STRING, description: "Specific 4-7 word tactical incident headline" },
+            title: { type: Type.STRING, description: "Specific 4-7 word tactical headline" },
             priority: { type: Type.STRING, enum: ["CRITICAL", "HIGH", "LOW"] },
             requiredTypes: {
               type: Type.ARRAY,
               items: { type: Type.STRING, enum: ["EMS", "FIRE", "POLICE"] },
             },
             summary: { type: Type.STRING, description: "2-sentence realistic 112 caller briefing" },
-            recommendation: { type: Type.STRING, description: "1-sentence tactical dispatch recommendation" },
+            recommendation: { type: Type.STRING, description: "1-sentence accurate tactical dispatch instruction matching only needed agencies" },
             address: { type: Type.STRING, description: "Specific landmark & area in Hyderabad" },
             lat: { type: Type.NUMBER, description: "Latitude between 17.33 and 17.51" },
             lng: { type: Type.NUMBER, description: "Longitude between 78.33 and 78.61" },
@@ -277,7 +321,7 @@ Do NOT repeat these recent headlines: ${recentTitles.join(" | ") || "None"}.`,
       source: "GEMINI_AI",
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message.slice(0, 80) : "Gemini request failed";
+    const msg = err instanceof Error ? err.message.slice(0, 100) : "Gemini request failed";
     console.error("Gemini simulation error:", err);
     return pickVariedFallback(msg);
   }
@@ -296,12 +340,12 @@ async function triageWithGemini(transcript: string, address: string): Promise<Tr
 Analyze this caller transcript at "${address}":
 "${transcript}"
 
-Rules:
-- Create a specific, non-generic tactical headline describing the exact incident.
-- Rewrite the raw caller text into a crisp 1-2 sentence operational CAD summary.
-- If it is a prank/false call ("nothing happened", "fake call") or minor noise complaint with no injuries, set priority to "LOW".
-- Recommend ALL departments needed (e.g., if a worker is injured and a car is on fire blocking the road, return ["FIRE", "EMS", "POLICE"]).
-- Write a specific 1-sentence tactical dispatch recommendation explaining what units to send and why.`,
+Strict Classification Rules:
+- CRITICAL: Immediate threat to life, active fire/explosion, hazmat leak, building collapse, weapons/shooting, cardiac arrest, or confirmed severe injuries.
+- HIGH: Active non-lethal hazards, traffic gridlock blocking major roads, suspicious unattended objects, or property damage without life-threatening injuries.
+- LOW: Noise/DJ complaints, street parties, minor parking issues, or false/prank calls with NO injuries and NO active danger.
+- Do NOT include EMS if the report explicitly states "no injuries" or involves zero medical victims.
+- Write a crisp 1-2 sentence operational summary and a specific 1-sentence tactical dispatch recommendation.`,
       config: {
         safetySettings: SAFETY_SETTINGS,
         responseMimeType: "application/json",
@@ -336,18 +380,42 @@ Rules:
       source: "GEMINI_AI",
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message.slice(0, 80) : "Gemini request failed";
+    const msg = err instanceof Error ? err.message.slice(0, 100) : "Gemini request failed";
     console.error("Gemini triage fallback triggered:", err);
     return dynamicFallbackTriage(transcript, address, msg);
   }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // Quick diagnostic endpoint: GET /api/incidents
+  // Diagnostic check: GET /api/incidents or GET /api/incidents?ping=1
   if (req.method === "GET") {
+    const keyPresent = Boolean(process.env.GEMINI_API_KEY);
+    if (req.query.ping === "1" && keyPresent) {
+      try {
+        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        const test = await ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: "Reply with OK",
+        });
+        return res.status(200).json({
+          ok: true,
+          geminiConfigured: true,
+          geminiLive: true,
+          reply: test.text?.trim(),
+        });
+      } catch (err) {
+        return res.status(200).json({
+          ok: true,
+          geminiConfigured: true,
+          geminiLive: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
     return res.status(200).json({
       ok: true,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      geminiConfigured: keyPresent,
       model: "gemini-2.5-flash",
     });
   }
