@@ -58,6 +58,7 @@ interface Incident {
   lat: number;
   lng: number;
   createdAt: string;
+  recommendation?: string;
 }
 
 interface Assignment {
@@ -761,6 +762,12 @@ export default function App() {
 
                   <h3 className="mb-1 text-sm font-bold text-slate-100">{inc.title}</h3>
                   <p className="mb-2 text-xs leading-relaxed text-slate-400">{inc.description}</p>
+                  {inc.recommendation && (
+                    <div className="mb-2 rounded-lg border border-blue-500/30 bg-blue-950/35 px-2.5 py-1.5 text-[11px] leading-snug text-blue-200">
+                      <span className="font-bold text-blue-300">Action: </span>
+                      {inc.recommendation}
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
                     <span className="flex items-center gap-1 truncate">
