@@ -7,8 +7,17 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 
+export const stations = pgTable("stations", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  department: text("department").notNull(), // "HOSPITAL" | "FIRE_DEPT" | "POLICE_STATION"
+  lat: doublePrecision("lat").notNull(),
+  lng: doublePrecision("lng").notNull(),
+});
+
 export const units = pgTable("units", {
   id: serial("id").primaryKey(),
+  stationId: integer("station_id").references(() => stations.id, { onDelete: "set null" }),
   callsign: text("callsign").notNull().unique(),
   type: text("type").notNull(), // "EMS" | "FIRE" | "POLICE"
   station: text("station").notNull(),
