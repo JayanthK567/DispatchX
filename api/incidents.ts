@@ -11,6 +11,7 @@ interface TriageResult {
   priority: "CRITICAL" | "HIGH" | "LOW";
   requiredTypes: ServiceType[];
   summary: string;
+  recommendation: string;
 }
 
 interface SimulatedScenario extends TriageResult {
@@ -26,115 +27,17 @@ const SAFETY_SETTINGS = [
   { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.BLOCK_NONE },
 ];
 
-const FALLBACK_SCENARIOS: SimulatedScenario[] = [
-  {
-    title: "Chemical Drum Leak at Industrial Shed",
-    priority: "CRITICAL",
-    requiredTypes: ["FIRE", "EMS", "POLICE"],
-    summary: "Pungent ammonia fumes leaking from a warehouse in Cherlapally IDA; 4 workers experiencing breathing distress.",
-    address: "Phase II, IDA Cherlapally, Hyderabad",
-    lat: 17.4662,
-    lng: 78.6075,
-  },
-  {
-    title: "Multi-Car Pileup & Fuel Spill on ORR",
-    priority: "CRITICAL",
-    requiredTypes: ["EMS", "FIRE", "POLICE"],
-    summary: "Four vehicles collided near Gachibowli ORR Exit 19; two drivers trapped and petrol leaking across lanes.",
-    address: "Outer Ring Road Exit 19, Gachibowli",
-    lat: 17.4368,
-    lng: 78.3442,
-  },
-  {
-    title: "Commercial Kitchen Fire in Crowded Complex",
-    priority: "CRITICAL",
-    requiredTypes: ["FIRE", "EMS", "POLICE"],
-    summary: "LPG cylinder flash fire on the 2nd floor of a restaurant near Secunderabad Station; heavy smoke and burn injuries.",
-    address: "Station Road, Secunderabad",
-    lat: 17.4344,
-    lng: 78.5013,
-  },
-  {
-    title: "Armed Robbery & Assault at Jewellery Store",
-    priority: "CRITICAL",
-    requiredTypes: ["POLICE", "EMS"],
-    summary: "Three armed suspects fled on motorcycles after assaulting a security guard near Abids main junction.",
-    address: "Abids Main Road, Hyderabad",
-    lat: 17.3914,
-    lng: 78.4765,
-  },
-  {
-    title: "Metro Pillar Scaffolding Collapse",
-    priority: "CRITICAL",
-    requiredTypes: ["EMS", "FIRE", "POLICE"],
-    summary: "Steel shuttering collapsed onto two autos near Uppal X Roads; rescue cutters and ambulances needed urgently.",
-    address: "Uppal Ring Road Junction, Hyderabad",
-    lat: 17.4022,
-    lng: 78.5601,
-  },
-  {
-    title: "High-Voltage Transformer Explosion",
-    priority: "HIGH",
-    requiredTypes: ["FIRE", "POLICE"],
-    summary: "11kV TSSPDCL transformer burst into flames beside parked two-wheelers near KPHB Phase 3.",
-    address: "KPHB Phase 3 Main Road, Kukatpally",
-    lat: 17.4895,
-    lng: 78.3932,
-  },
-  {
-    title: "Cardiac Arrest Inside IT Park Food Court",
-    priority: "CRITICAL",
-    requiredTypes: ["EMS"],
-    summary: "48-year-old employee collapsed and is unresponsive at Mindspace cafeteria; security performing CPR.",
-    address: "Raheja Mindspace, HITEC City",
-    lat: 17.4426,
-    lng: 78.3818,
-  },
-  {
-    title: "RTC Bus & Tipper Collision on Highway",
-    priority: "CRITICAL",
-    requiredTypes: ["EMS", "POLICE"],
-    summary: "Head-on collision near LB Nagar Flyover; 9 passengers with lacerations and fractures, highway blocked.",
-    address: "LB Nagar Cross Roads, Vijayawada Hwy",
-    lat: 17.3489,
-    lng: 78.5504,
-  },
-  {
-    title: "Warehouse Fire & Toxic Smoke Plume",
-    priority: "CRITICAL",
-    requiredTypes: ["FIRE", "POLICE"],
-    summary: "Packaging material godown ablaze in Nacharam Industrial Area; flames spreading toward adjacent units.",
-    address: "Nacharam Industrial Area, Hyderabad",
-    lat: 17.4315,
-    lng: 78.5548,
-  },
-  {
-    title: "Hit-and-Run Pedestrian Trauma",
-    priority: "CRITICAL",
-    requiredTypes: ["EMS", "POLICE"],
-    summary: "Speeding SUV struck two pedestrians near Banjara Hills Road No. 12 and fled toward Mehdipatnam.",
-    address: "Road No. 12, Banjara Hills",
-    lat: 17.4119,
-    lng: 78.4388,
-  },
-  {
-    title: "Boat Engine Fire & Water Rescue",
-    priority: "CRITICAL",
-    requiredTypes: ["FIRE", "EMS", "POLICE"],
-    summary: "Tour boat engine caught fire 200m off Tank Bund promenade; passengers wearing life jackets awaiting rescue.",
-    address: "Tank Bund Road, Hussain Sagar",
-    lat: 17.4239,
-    lng: 78.4738,
-  },
-  {
-    title: "Late-Night Street Brawl & Mob Gathering",
-    priority: "HIGH",
-    requiredTypes: ["POLICE", "EMS"],
-    summary: "Large altercation outside a commercial plaza in Jubilee Hills; two individuals with head injuries.",
-    address: "Road No. 36, Jubilee Hills",
-    lat: 17.4311,
-    lng: 78.4071,
-  },
+const HYDERABAD_SIM_SEEDS = [
+  { area: "Himayatnagar Main Road, Central Hyderabad", lat: 17.4024, lng: 78.4835 },
+  { area: "Koti Women's College Junction", lat: 17.3851, lng: 78.4867 },
+  { area: "Kondapur Botanical Garden Road", lat: 17.4589, lng: 78.3634 },
+  { area: "Financial District Wipro Circle, Nanakramguda", lat: 17.4192, lng: 78.3425 },
+  { area: "Tarnaka Cross Roads, Osmania University", lat: 17.4281, lng: 78.5324 },
+  { area: "Bowenpally X Roads, Secunderabad", lat: 17.4682, lng: 78.4765 },
+  { area: "Mehdipatnam Rythu Bazar Junction", lat: 17.3952, lng: 78.4402 },
+  { area: "Miyapur Metro Terminal, NH-65", lat: 17.4968, lng: 78.3548 },
+  { area: "Abids GPO Circle, Hyderabad", lat: 17.3914, lng: 78.4765 },
+  { area: "Uppal Stadium Ring Road", lat: 17.4052, lng: 78.5546 },
 ];
 
 function normalizeServices(services: unknown, fallback: ServiceType[] = ["POLICE"]): ServiceType[] {
@@ -146,159 +49,225 @@ function normalizeServices(services: unknown, fallback: ServiceType[] = ["POLICE
   return unique.length > 0 ? unique : fallback;
 }
 
-function fallbackTriage(transcript: string): TriageResult {
-  const lower = transcript.toLowerCase();
-  const services = new Set<ServiceType>();
+function dynamicFallbackTriage(transcript: string, address: string): TriageResult {
+  const clean = transcript.trim().replace(/\s+/g, " ");
+  const lower = clean.toLowerCase();
+  const shortLocation = address.split(",")[0].trim();
 
-  const hasCrimeOrViolence =
-    /murder|gun|shoot|shot|killed|dead|stab|knife|hostage|terror|robbery|assault|fight|brawl/.test(lower);
-  const hasFireOrHazmat =
-    /fire|smoke|blast|explosion|burn|gas|leak|chemical|spark|transformer|fuel/.test(lower);
-  const hasMedicalOrCrash =
-    /crash|accident|collision|pileup|injured|injuries|bleeding|unconscious|medical|heart|cardiac|collapsed|trapped|casualt/.test(lower);
-
-  if (hasFireOrHazmat) services.add("FIRE");
-  if (hasMedicalOrCrash || hasCrimeOrViolence) services.add("EMS");
-  if (hasCrimeOrViolence || hasFireOrHazmat || /traffic|highway|flyover|road|robbery/.test(lower)) {
-    services.add("POLICE");
+  // 1. False / Prank / No-Emergency Calls
+  if (
+    /fake call|prank|nothing happened|false alarm|test call|wrong number|no emergency/.test(lower)
+  ) {
+    return {
+      title: `Unverified / False Call — ${shortLocation}`,
+      priority: "LOW",
+      requiredTypes: ["POLICE"],
+      summary: `Caller indicates no active emergency at ${address} ("${clean}").`,
+      recommendation: "Hold emergency fleet; log caller ID and optionally dispatch 1 local PCR for routine verification.",
+    };
   }
 
+  const services = new Set<ServiceType>();
+  const tags: string[] = [];
+  const actions: string[] = [];
+
+  const hasShootingOrWeapon = /murder|gun|shoot|shot|bullet|rifle|pistol|stab|knife|hostage|terror/.test(lower);
+  const hasGangOrViolence = /gang|mob|riot|brawl|assault|fight|attack|robbery|looting/.test(lower);
+  const hasFire = /fire|flames|burning|smoke|blast|explosion|cylinder|short circuit|transformer/.test(lower);
+  const hasHazmat = /chemical|ammonia|gas leak|toxic|acid|fuel spill|petrol|diesel/.test(lower);
+  const hasCollapse = /collapse|trapped|debris|scaffolding|building fell|wall fell/.test(lower);
+  const hasTraumaOrMedical = /injur|bleed|unconscious|heart|cardiac|breath|burn|fracture|hit|run over|dead|killed|casualt|worker/.test(lower);
+  const hasTrafficBlock = /crash|collision|pileup|car|bus|truck|lorry|bike|auto|road.*block|blocked|flyover|highway/.test(lower);
+  const hasNoiseOrMinor = /noise|loudspeaker|diwali|firecracker|parking|argument/.test(lower);
+
+  if (hasShootingOrWeapon) {
+    services.add("POLICE");
+    tags.push("Armed Threat");
+    actions.push("deploy armed Interceptor/PCR units to secure perimeter");
+  }
+  if (hasGangOrViolence) {
+    services.add("POLICE");
+    tags.push("Violent Altercation");
+    actions.push("dispatch multiple Rakshak patrol units for crowd containment");
+  }
+  if (hasFire || hasHazmat || hasCollapse) {
+    services.add("FIRE");
+    tags.push(hasHazmat ? "Hazmat / Fire" : hasCollapse ? "Structural Rescue" : "Active Fire");
+    actions.push("send Fire Water/Foam Tender & RIV rescue crew");
+  }
+  if (hasTraumaOrMedical || hasShootingOrWeapon || hasCollapse) {
+    services.add("EMS");
+    tags.push("Medical Trauma");
+    actions.push("dispatch nearest 108 ALS/BLS ambulance for casualty stabilization");
+  }
+  if (hasTrafficBlock || hasFire) {
+    services.add("POLICE");
+    if (hasTrafficBlock) {
+      tags.push("Roadway Obstruction");
+      actions.push("assign traffic PCR to divert oncoming vehicles");
+    }
+  }
   if (services.size === 0) {
     services.add("POLICE");
+    tags.push(hasNoiseOrMinor ? "Civic / Noise Complaint" : "Field Check");
+    actions.push("route nearest beat patrol car to inspect and resolve");
   }
 
-  const isCritical = hasCrimeOrViolence || hasFireOrHazmat || hasMedicalOrCrash;
+  const isCritical =
+    hasShootingOrWeapon ||
+    hasFire ||
+    hasHazmat ||
+    hasCollapse ||
+    hasTraumaOrMedical ||
+    hasGangOrViolence;
 
-  let title = "Public Safety / Traffic Disturbance";
-  if (hasCrimeOrViolence) title = "Active Violence / Armed Threat Alert";
-  else if (hasFireOrHazmat && hasMedicalOrCrash) title = "Fire & Mass Casualty Response";
-  else if (hasFireOrHazmat) title = "Reported Structure / Hazmat Fire";
-  else if (hasMedicalOrCrash) title = "Medical / Trauma Emergency";
+  const isLow = !isCritical && hasNoiseOrMinor && !hasTraumaOrMedical;
+
+  const headlinePrefix = tags.slice(0, 2).join(" & ");
+  const title = `${headlinePrefix} — ${shortLocation}`;
+  const summary = `112 report at ${address}: ${clean.charAt(0).toUpperCase() + clean.slice(1)}${clean.endsWith(".") ? "" : "."}`;
+  const recommendation =
+    actions.length > 0
+      ? `Recommended: ${actions.join("; ")}.`
+      : "Recommended: Dispatch nearest available patrol unit to assess scene.";
 
   return {
     title,
-    priority: isCritical ? "CRITICAL" : "HIGH",
+    priority: isCritical ? "CRITICAL" : isLow ? "LOW" : "HIGH",
     requiredTypes: Array.from(services),
-    summary: transcript,
+    summary,
+    recommendation,
   };
 }
 
 async function generateSimulatedScenario(recentTitles: string[]): Promise<SimulatedScenario> {
-  const pickFallback = () => {
-    const unused = FALLBACK_SCENARIOS.filter((s) => !recentTitles.includes(s.title));
-    const pool = unused.length > 0 ? unused : FALLBACK_SCENARIOS;
-    const chosen = pool[Math.floor(Math.random() * pool.length)];
-    return {
-      ...chosen,
-      lat: Number((chosen.lat + (Math.random() - 0.5) * 0.006).toFixed(5)),
-      lng: Number((chosen.lng + (Math.random() - 0.5) * 0.006).toFixed(5)),
-    };
-  };
+  const seed = HYDERABAD_SIM_SEEDS[Math.floor(Math.random() * HYDERABAD_SIM_SEEDS.length)];
+  const lat = Number((seed.lat + (Math.random() - 0.5) * 0.008).toFixed(5));
+  const lng = Number((seed.lng + (Math.random() - 0.5) * 0.008).toFixed(5));
 
   if (!process.env.GEMINI_API_KEY) {
-    return pickFallback();
+    const fallbackSamples = [
+      "RTC city bus brake failure hit two autos near the signal; 5 passengers injured and diesel leaking on road.",
+      "Short circuit sparked a basement server room fire in a commercial complex; thick smoke trapping staff on 2nd floor.",
+      "Two rival groups clashing with rods outside a late-night eatery; 3 people bleeding on the pavement.",
+      "Construction crane boom tilted onto power lines, snapping live cables across traffic lanes.",
+      "55-year-old commuter collapsed with acute chest pain at the metro concourse entrance.",
+    ];
+    const sample = fallbackSamples[Math.floor(Math.random() * fallbackSamples.length)];
+    return {
+      ...dynamicFallbackTriage(sample, seed.area),
+      address: seed.area,
+      lat,
+      lng,
+    };
   }
 
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
-      contents: `Generate ONE unique, realistic 112 emergency dispatch call anywhere across Greater Hyderabad, India (vary across East, West, North, South, and Central Hyderabad: e.g. Uppal, Cherlapally, LB Nagar, Secunderabad, Kompally, HITEC City, Gachibowli, Charminar, Banjara Hills, Kukatpally, Begumpet, Shamshabad ORR).
-Vary the emergency type (industrial accident, multi-vehicle crash, structure/electrical fire, medical cardiac/trauma, armed crime, hazmat leak, structural collapse, water rescue).
-Avoid repeating these recent headlines: ${recentTitles.join(" | ") || "None"}.
-Include ALL emergency services needed (e.g. ["POLICE", "EMS"] for shootings/assaults/crashes with injuries, ["FIRE", "EMS", "POLICE"] for major fires/collapses).`,
+      contents: `Generate ONE realistic, unique 112 emergency incident in Hyderabad, India near "${seed.area}" (${lat}, ${lng}).
+Make the headline, summary, and dispatch recommendation completely specific to the scenario (never use generic placeholders).
+Avoid repeating these recent headlines: ${recentTitles.join(" | ") || "None"}.`,
       config: {
-        temperature: 1.1,
+        temperature: 1.15,
         safetySettings: SAFETY_SETTINGS,
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            title: { type: Type.STRING, description: "4-6 word tactical CAD headline" },
+            title: { type: Type.STRING, description: "Specific 4-7 word tactical incident headline" },
             priority: { type: Type.STRING, enum: ["CRITICAL", "HIGH", "LOW"] },
             requiredTypes: {
               type: Type.ARRAY,
               items: { type: Type.STRING, enum: ["EMS", "FIRE", "POLICE"] },
-              description: "1 to 3 emergency services required for this incident",
+              description: "All emergency agencies needed (1 to 3)",
             },
-            summary: { type: Type.STRING, description: "2-sentence realistic 112 caller/dispatcher report with casualty or hazard specifics" },
-            address: { type: Type.STRING, description: "Specific landmark & neighborhood in Hyderabad" },
-            lat: { type: Type.NUMBER, description: "Accurate latitude in Hyderabad between 17.32 and 17.53" },
-            lng: { type: Type.NUMBER, description: "Accurate longitude in Hyderabad between 78.33 and 78.62" },
+            summary: { type: Type.STRING, description: "Concise 1-2 sentence operational briefing of what happened" },
+            recommendation: { type: Type.STRING, description: "1 sentence tactical dispatch recommendation naming exact unit roles needed" },
           },
-          required: ["title", "priority", "requiredTypes", "summary", "address", "lat", "lng"],
+          required: ["title", "priority", "requiredTypes", "summary", "recommendation"],
         },
       },
     });
 
-    if (!response.text) return pickFallback();
-    const parsed = JSON.parse(response.text) as SimulatedScenario;
+    if (!response.text) {
+      return { ...dynamicFallbackTriage("Multi-vehicle collision with injuries", seed.area), address: seed.area, lat, lng };
+    }
 
-    // Clamp coordinates inside Greater Hyderabad map bounds
-    const lat = Math.min(17.54, Math.max(17.31, Number(parsed.lat) || 17.4239));
-    const lng = Math.min(78.63, Math.max(78.32, Number(parsed.lng) || 78.4485));
-
+    const parsed = JSON.parse(response.text) as TriageResult;
     return {
       title: parsed.title,
       priority: parsed.priority,
       requiredTypes: normalizeServices(parsed.requiredTypes),
       summary: parsed.summary,
-      address: parsed.address,
-      lat: Number(lat.toFixed(5)),
-      lng: Number(lng.toFixed(5)),
+      recommendation: parsed.recommendation,
+      address: seed.area,
+      lat,
+      lng,
     };
   } catch (err) {
-    console.error("Gemini simulation fallback:", err);
-    return pickFallback();
+    console.error("Gemini simulation error:", err);
+    return {
+      ...dynamicFallbackTriage("High-voltage cable snap and vehicle collision blocking junction", seed.area),
+      address: seed.area,
+      lat,
+      lng,
+    };
   }
 }
 
 async function triageWithGemini(transcript: string, address: string): Promise<TriageResult> {
   if (!process.env.GEMINI_API_KEY) {
-    return fallbackTriage(transcript);
+    return dynamicFallbackTriage(transcript, address);
   }
 
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
-      contents: `You are an emergency 112 CAD triage system in Hyderabad, India.
-Classify this emergency call report objectively for first responders at "${address}":
+      contents: `You are an expert 112 Computer-Aided Dispatch (CAD) AI in Hyderabad, India.
+Analyze this caller transcript at "${address}":
 "${transcript}"
-Recommend ALL services required (e.g., if people are shot/injured or trapped in a fire, include both POLICE/FIRE and EMS).`,
+
+Rules:
+- Create a specific, non-generic tactical headline describing the exact incident.
+- Rewrite the raw caller text into a crisp 1-2 sentence operational CAD summary.
+- If it is a prank/false call ("nothing happened", "fake call") or trivial noise complaint with no injuries, set priority to "LOW".
+- Recommend ALL departments needed (e.g., if a road worker is injured and a car is on fire blocking the road, return ["FIRE", "EMS", "POLICE"]).
+- Write a specific 1-sentence tactical dispatch recommendation explaining what units to send and why.`,
       config: {
         safetySettings: SAFETY_SETTINGS,
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
           properties: {
-            title: { type: Type.STRING, description: "Concise 4-6 word tactical headline" },
-            priority: {
-              type: Type.STRING,
-              enum: ["CRITICAL", "HIGH", "LOW"],
-              description: "CRITICAL for life-threatening violence/shootings/homicide/fire/severe trauma",
-            },
+            title: { type: Type.STRING },
+            priority: { type: Type.STRING, enum: ["CRITICAL", "HIGH", "LOW"] },
             requiredTypes: {
               type: Type.ARRAY,
               items: { type: Type.STRING, enum: ["EMS", "FIRE", "POLICE"] },
-              description: "All emergency services needed (1 to 3 services)",
             },
-            summary: { type: Type.STRING, description: "1-2 sentence dispatcher summary" },
+            summary: { type: Type.STRING },
+            recommendation: { type: Type.STRING },
           },
-          required: ["title", "priority", "requiredTypes", "summary"],
+          required: ["title", "priority", "requiredTypes", "summary", "recommendation"],
         },
       },
     });
 
-    if (!response.text) return fallbackTriage(transcript);
+    if (!response.text) return dynamicFallbackTriage(transcript, address);
     const parsed = JSON.parse(response.text) as TriageResult;
     return {
-      ...parsed,
+      title: parsed.title,
+      priority: parsed.priority,
       requiredTypes: normalizeServices(parsed.requiredTypes),
+      summary: parsed.summary,
+      recommendation: parsed.recommendation,
     };
   } catch (err) {
     console.error("Gemini triage fallback triggered:", err);
-    return fallbackTriage(transcript);
+    return dynamicFallbackTriage(transcript, address);
   }
 }
 
@@ -312,6 +281,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     let finalTitle: string;
     let finalSummary: string;
+    let finalRecommendation: string;
     let finalPriority: "CRITICAL" | "HIGH" | "LOW";
     let finalServices: ServiceType[];
     let finalAddress: string;
@@ -329,6 +299,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const scenario = await generateSimulatedScenario(recent.map((r) => r.title));
       finalTitle = scenario.title;
       finalSummary = scenario.summary;
+      finalRecommendation = scenario.recommendation;
       finalPriority = scenario.priority;
       finalServices = scenario.requiredTypes;
       finalAddress = scenario.address;
@@ -341,6 +312,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const triage = await triageWithGemini(String(transcript), String(address));
       finalTitle = triage.title;
       finalSummary = triage.summary;
+      finalRecommendation = triage.recommendation;
       finalPriority = triage.priority;
       finalServices = triage.requiredTypes;
       finalAddress = String(address);
@@ -353,6 +325,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .values({
         title: finalTitle,
         description: finalSummary,
+        recommendation: finalRecommendation,
         priority: finalPriority,
         requiredType: finalServices[0],
         requiredTypes: finalServices.join(","),
@@ -364,7 +337,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     await db.insert(incidentLogs).values({
       incidentId: created.id,
-      message: `${mode === "simulate" ? "112 Sim" : "Manual Intake"} [${finalPriority} • ${finalServices.join(" + ")}]: ${finalTitle} at ${finalAddress}`,
+      message: `${mode === "simulate" ? "112 Sim" : "Manual Intake"} [${finalPriority} • ${finalServices.join("+")}]: ${finalTitle}`,
     });
 
     return res.status(201).json({ incident: created });
