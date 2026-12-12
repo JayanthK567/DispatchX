@@ -36,7 +36,8 @@ export const incidents = pgTable("incidents", {
   title: text("title").notNull(),
   description: text("description").notNull(),
   priority: text("priority").notNull(), // "CRITICAL" | "HIGH" | "LOW"
-  requiredType: text("required_type").notNull(), // "EMS" | "FIRE" | "POLICE"
+  requiredType: text("required_type").notNull(), // Primary service: "EMS" | "FIRE" | "POLICE"
+  requiredTypes: text("required_types").notNull().default("POLICE"), // Comma-separated multi-service list e.g. "POLICE,EMS"
   status: text("status").notNull().default("PENDING"), // "PENDING" | "ACTIVE" | "RESOLVED"
   address: text("address").notNull(),
   lat: doublePrecision("lat").notNull(),
