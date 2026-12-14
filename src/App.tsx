@@ -50,6 +50,7 @@ interface Incident {
   id: number;
   title: string;
   description: string;
+  recommendation?: string;
   priority: "CRITICAL" | "HIGH" | "LOW";
   requiredType: ServiceType;
   requiredTypes?: string;
@@ -58,7 +59,6 @@ interface Incident {
   lat: number;
   lng: number;
   createdAt: string;
-  recommendation?: string;
 }
 
 interface Assignment {
@@ -83,6 +83,11 @@ interface OverlapDropdownData {
   stations: Station[];
   units: Unit[];
   incidents: Incident[];
+}
+
+interface UnitRoute {
+  path: [number, number][];
+  isReturning: boolean;
 }
 
 const HYDERABAD_ZONES = [
@@ -129,6 +134,35 @@ function formatElapsed(isoDate: string): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+async function fetchDrivingRoute(
+  from: [number, number],
+  to: [number, number],
+  fallbackPath?: [number, number][]
+): Promise<{ path: [number, number][]; durationSeconds: number }> {
+  const fallbackDistKm = haversineKm(from[0], from[1], to[0], to[1]);
+  const fallbackDuration = Math.round((fallbackDistKm / 35) * 3600);
+
+  try {
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;
+    const routeRes = await fetch(osrmUrl);
+    const routeData = await routeRes.json();
+    const route = routeData?.routes?.[0];
+    if (route?.geometry?.coordinates?.length > 1) {
+      const path = route.geometry.coordinates.map(
+        ([lng, lat]: [number, number]) => [lat, lng] as [number, number]
+      );
+      return { path, durationSeconds: Math.round(route.duration) };
+    }
+  } catch {
+    // Fall back to provided path or straight-line coordinates
+  }
+
+  return {
+    path: fallbackPath && fallbackPath.length > 1 ? fallbackPath : [from, to],
+    durationSeconds: fallbackDuration,
+  };
+}
+
 export default function App() {
   const [stations, setStations] = useState<Station[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
@@ -141,7 +175,7 @@ export default function App() {
   const [selectedIncidentId, setSelectedIncidentId] = useState<number | null>(null);
   const [unitFilter, setUnitFilter] = useState<"ALL" | ServiceType>("ALL");
   const [simulatedCoords, setSimulatedCoords] = useState<Record<number, [number, number]>>({});
-  const [activeRoutes, setActiveRoutes] = useState<Record<number, [number, number][]>>({});
+  const [activeRoutes, setActiveRoutes] = useState<Record<number, UnitRoute>>({});
   const [dispatchingUnitId, setDispatchingUnitId] = useState<number | null>(null);
   const [overlapDropdown, setOverlapDropdown] = useState<OverlapDropdownData | null>(null);
   const [, setTick] = useState(0);
@@ -157,7 +191,15 @@ export default function App() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
-  const timersRef = useRef<number[]>([]);
+  const unitTimersRef = useRef<Record<number, number>>({});
+
+  const clearUnitAnimation = useCallback((unitId: number) => {
+    const existingTimer = unitTimersRef.current[unitId];
+    if (existingTimer !== undefined) {
+      clearInterval(existingTimer);
+      delete unitTimersRef.current[unitId];
+    }
+  }, []);
 
   const fetchState = useCallback(async () => {
     try {
@@ -233,7 +275,8 @@ export default function App() {
 
     return () => {
       clearTimeout(resizeTimer);
-      timersRef.current.forEach((id) => clearInterval(id));
+      Object.values(unitTimersRef.current).forEach((id) => clearInterval(id));
+      unitTimersRef.current = {};
       map.remove();
       mapRef.current = null;
     };
@@ -277,17 +320,18 @@ export default function App() {
     [stations, units, incidents, simulatedCoords]
   );
 
-  // Render Department Offices, En-Route Units, Incidents & Routes
+  // Render Department Offices, En-Route/Returning Units, Incidents & Routes
   useEffect(() => {
     const group = layerGroupRef.current;
     const map = mapRef.current;
     if (!group || !map) return;
     group.clearLayers();
 
-    Object.values(activeRoutes).forEach((coords) => {
-      if (coords.length > 1) {
-        L.polyline(coords, {
-          color: "#38bdf8",
+    // 1. Outbound (Sky Blue) & Return-to-Base (Emerald) Route Polylines
+    Object.values(activeRoutes).forEach(({ path, isReturning }) => {
+      if (path.length > 1) {
+        L.polyline(path, {
+          color: isReturning ? "#10b981" : "#38bdf8",
           weight: 4,
           opacity: 0.9,
           dashArray: "8, 6",
@@ -295,6 +339,7 @@ export default function App() {
       }
     });
 
+    // 2. Department Office / Station Markers
     stations.forEach((st) => {
       const assignedAtBase = units.filter((u) => {
         const [uLat, uLng] = simulatedCoords[u.id] ?? [u.lat, u.lng];
@@ -338,10 +383,13 @@ export default function App() {
       });
     });
 
+    // 3. Dispatched & Returning-to-Base Vehicle Markers
     units.forEach((unit) => {
       const [lat, lng] = simulatedCoords[unit.id] ?? [unit.lat, unit.lng];
       const homeStation = stations.find((s) => s.id === unit.stationId || s.name === unit.station);
+      const isReturning = Boolean(activeRoutes[unit.id]?.isReturning);
       const isAtHomeBase =
+        !isReturning &&
         homeStation &&
         Math.abs(lat - homeStation.lat) < 0.0004 &&
         Math.abs(lng - homeStation.lng) < 0.0004;
@@ -355,16 +403,22 @@ export default function App() {
           ? "bg-orange-600"
           : "bg-blue-600";
 
+      const ringClass = isReturning ? "ring-2 ring-emerald-400" : "ring-2 ring-amber-400";
+      const rtbTag = isReturning
+        ? `<span class="rounded bg-emerald-950/90 px-1 text-[8px] font-black text-emerald-300">RTB</span>`
+        : "";
+
       const icon = L.divIcon({
         className: "",
         html: `
-          <div class="${bgClass} ring-2 ring-amber-400 flex items-center gap-1 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-white shadow-md whitespace-nowrap cursor-pointer">
+          <div class="${bgClass} ${ringClass} flex items-center gap-1 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-white shadow-md whitespace-nowrap cursor-pointer">
             <img src="${unit.imageUrl}" alt="${unit.plateNumber}" class="h-3.5 w-6 rounded-xs object-cover bg-slate-900" />
             <span>${unit.plateNumber}</span>
+            ${rtbTag}
           </div>
         `,
-        iconSize: [110, 24],
-        iconAnchor: [55, 12],
+        iconSize: [isReturning ? 132 : 110, 24],
+        iconAnchor: [isReturning ? 66 : 55, 12],
       });
 
       const marker = L.marker([lat, lng], { icon, zIndexOffset: 400 }).addTo(group);
@@ -374,6 +428,7 @@ export default function App() {
       });
     });
 
+    // 4. Emergency Incident Pins
     incidents.forEach((inc) => {
       const icon = L.divIcon({
         className: "",
@@ -421,60 +476,65 @@ export default function App() {
     mapRef.current.panTo([lat, lng], { animate: true, duration: 0.5 });
   };
 
-  const animateUnitAlongRoute = (unitId: number, path: [number, number][]) => {
-    if (path.length < 2) return;
-    setActiveRoutes((prev) => ({ ...prev, [unitId]: path }));
+  const animateUnitAlongRoute = useCallback(
+    (
+      unitId: number,
+      path: [number, number][],
+      options: { isReturning?: boolean; onComplete?: () => void } = {}
+    ) => {
+      const { isReturning = false, onComplete } = options;
+      clearUnitAnimation(unitId);
 
-    let step = 0;
-    const totalSteps = 80;
-    const timer = window.setInterval(() => {
-      step += 1;
-      const ratio = Math.min(1, step / totalSteps);
-      const exactIdx = ratio * (path.length - 1);
-      const idx = Math.floor(exactIdx);
-      const nextIdx = Math.min(path.length - 1, idx + 1);
-      const frac = exactIdx - idx;
-
-      const lat = path[idx][0] + (path[nextIdx][0] - path[idx][0]) * frac;
-      const lng = path[idx][1] + (path[nextIdx][1] - path[idx][1]) * frac;
-
-      setSimulatedCoords((prev) => ({ ...prev, [unitId]: [lat, lng] }));
-
-      if (ratio >= 1) {
-        clearInterval(timer);
+      if (path.length < 2) {
+        onComplete?.();
+        return;
       }
-    }, 200);
 
-    timersRef.current.push(timer);
-  };
+      setActiveRoutes((prev) => ({
+        ...prev,
+        [unitId]: { path, isReturning },
+      }));
+      setSimulatedCoords((prev) => ({
+        ...prev,
+        [unitId]: path[0],
+      }));
+
+      let step = 0;
+      const totalSteps = 80;
+      const timer = window.setInterval(() => {
+        step += 1;
+        const ratio = Math.min(1, step / totalSteps);
+        const exactIdx = ratio * (path.length - 1);
+        const idx = Math.floor(exactIdx);
+        const nextIdx = Math.min(path.length - 1, idx + 1);
+        const frac = exactIdx - idx;
+
+        const lat = path[idx][0] + (path[nextIdx][0] - path[idx][0]) * frac;
+        const lng = path[idx][1] + (path[nextIdx][1] - path[idx][1]) * frac;
+
+        setSimulatedCoords((prev) => ({ ...prev, [unitId]: [lat, lng] }));
+
+        if (ratio >= 1) {
+          clearUnitAnimation(unitId);
+          onComplete?.();
+        }
+      }, 180);
+
+      unitTimersRef.current[unitId] = timer;
+    },
+    [clearUnitAnimation]
+  );
 
   const handleDispatch = async (unit: Unit) => {
     if (!selectedIncident || unit.status !== "AVAILABLE") return;
     setDispatchingUnitId(unit.id);
 
     try {
-      let path: [number, number][] = [
-        [unit.lat, unit.lng],
-        [selectedIncident.lat, selectedIncident.lng],
-      ];
-      let etaSeconds = Math.round(
-        (haversineKm(unit.lat, unit.lng, selectedIncident.lat, selectedIncident.lng) / 35) * 3600
-      );
+      // Start from live coordinates in case the unit is mid-return to base
+      const startCoords: [number, number] = simulatedCoords[unit.id] ?? [unit.lat, unit.lng];
+      const targetCoords: [number, number] = [selectedIncident.lat, selectedIncident.lng];
 
-      try {
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${unit.lng},${unit.lat};${selectedIncident.lng},${selectedIncident.lat}?overview=full&geometries=geojson`;
-        const routeRes = await fetch(osrmUrl);
-        const routeData = await routeRes.json();
-        const route = routeData?.routes?.[0];
-        if (route?.geometry?.coordinates) {
-          path = route.geometry.coordinates.map(
-            ([lng, lat]: [number, number]) => [lat, lng] as [number, number]
-          );
-          etaSeconds = Math.round(route.duration);
-        }
-      } catch {
-        // Fallback to straight-line ETA
-      }
+      const { path, durationSeconds } = await fetchDrivingRoute(startCoords, targetCoords);
 
       const res = await fetch("/api/dispatch", {
         method: "POST",
@@ -482,13 +542,13 @@ export default function App() {
         body: JSON.stringify({
           incidentId: selectedIncident.id,
           unitId: unit.id,
-          etaSeconds,
+          etaSeconds: durationSeconds,
         }),
       });
 
       if (res.ok) {
         setOverlapDropdown(null);
-        animateUnitAlongRoute(unit.id, path);
+        animateUnitAlongRoute(unit.id, path, { isReturning: false });
         await fetchState();
       }
     } finally {
@@ -497,9 +557,11 @@ export default function App() {
   };
 
   const handleResolve = async (incidentId: number) => {
-    const linkedUnitIds = assignments
+    const resolvedIncident = incidents.find((inc) => inc.id === incidentId);
+    const linkedUnits = assignments
       .filter((a) => a.incidentId === incidentId)
-      .map((a) => a.unitId);
+      .map((a) => units.find((u) => u.id === a.unitId))
+      .filter((u): u is Unit => Boolean(u));
 
     const res = await fetch("/api/resolve", {
       method: "POST",
@@ -509,17 +571,47 @@ export default function App() {
 
     if (res.ok) {
       setOverlapDropdown(null);
-      setSimulatedCoords((prev) => {
-        const next = { ...prev };
-        linkedUnitIds.forEach((uid) => delete next[uid]);
-        return next;
-      });
-      setActiveRoutes((prev) => {
-        const next = { ...prev };
-        linkedUnitIds.forEach((uid) => delete next[uid]);
-        return next;
-      });
       await fetchState();
+
+      // Visually route every assigned vehicle back to its designated base station
+      linkedUnits.forEach(async (unit) => {
+        const homeStation = stations.find(
+          (s) => s.id === unit.stationId || s.name === unit.station
+        );
+        const baseCoords: [number, number] = homeStation
+          ? [homeStation.lat, homeStation.lng]
+          : [unit.lat, unit.lng];
+
+        const currentCoords: [number, number] =
+          simulatedCoords[unit.id] ??
+          (resolvedIncident ? [resolvedIncident.lat, resolvedIncident.lng] : baseCoords);
+
+        const reversedOutbound = activeRoutes[unit.id]?.path
+          ? [...activeRoutes[unit.id].path].reverse()
+          : undefined;
+
+        const { path: returnPath } = await fetchDrivingRoute(
+          currentCoords,
+          baseCoords,
+          reversedOutbound
+        );
+
+        animateUnitAlongRoute(unit.id, returnPath, {
+          isReturning: true,
+          onComplete: () => {
+            setSimulatedCoords((prev) => {
+              const next = { ...prev };
+              delete next[unit.id];
+              return next;
+            });
+            setActiveRoutes((prev) => {
+              const next = { ...prev };
+              delete next[unit.id];
+              return next;
+            });
+          },
+        });
+      });
     }
   };
 
@@ -605,11 +697,13 @@ export default function App() {
 
       if (aTier !== bTier) return aTier - bTier;
 
-      const distA = haversineKm(a.lat, a.lng, selectedIncident.lat, selectedIncident.lng);
-      const distB = haversineKm(b.lat, b.lng, selectedIncident.lat, selectedIncident.lng);
+      const [aLat, aLng] = simulatedCoords[a.id] ?? [a.lat, a.lng];
+      const [bLat, bLng] = simulatedCoords[b.id] ?? [b.lat, b.lng];
+      const distA = haversineKm(aLat, aLng, selectedIncident.lat, selectedIncident.lng);
+      const distB = haversineKm(bLat, bLng, selectedIncident.lat, selectedIncident.lng);
       return distA - distB;
     });
-  }, [units, unitFilter, selectedIncident, selectedIncidentNeeded]);
+  }, [units, unitFilter, selectedIncident, selectedIncidentNeeded, simulatedCoords]);
 
   const availableUnitsCount = units.filter((u) => u.status === "AVAILABLE").length;
 
@@ -762,6 +856,7 @@ export default function App() {
 
                   <h3 className="mb-1 text-sm font-bold text-slate-100">{inc.title}</h3>
                   <p className="mb-2 text-xs leading-relaxed text-slate-400">{inc.description}</p>
+
                   {inc.recommendation && (
                     <div className="mb-2 rounded-lg border border-blue-500/30 bg-blue-950/35 px-2.5 py-1.5 text-[11px] leading-snug text-blue-200">
                       <span className="font-bold text-blue-300">Action: </span>
@@ -968,8 +1063,10 @@ export default function App() {
 
           <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
             {sortedUnits.map((unit) => {
+              const [curLat, curLng] = simulatedCoords[unit.id] ?? [unit.lat, unit.lng];
+              const isReturning = Boolean(activeRoutes[unit.id]?.isReturning);
               const distKm = selectedIncident
-                ? haversineKm(unit.lat, unit.lng, selectedIncident.lat, selectedIncident.lng)
+                ? haversineKm(curLat, curLng, selectedIncident.lat, selectedIncident.lng)
                 : null;
               const isPrimaryMatch =
                 selectedIncident &&
@@ -991,10 +1088,7 @@ export default function App() {
               return (
                 <div
                   key={unit.id}
-                  onClick={() => {
-                    const [lat, lng] = simulatedCoords[unit.id] ?? [unit.lat, unit.lng];
-                    panToCoordinates(lat, lng);
-                  }}
+                  onClick={() => panToCoordinates(curLat, curLng)}
                   className={`cursor-pointer rounded-xl border p-2.5 transition ${
                     isPrimaryMatch
                       ? "border-blue-500/70 bg-blue-950/35"
@@ -1021,10 +1115,16 @@ export default function App() {
                           <span className="font-mono text-xs font-bold text-slate-100">
                             {unit.plateNumber}
                           </span>
-                          {isPrimaryMatch && (
-                            <span className="rounded bg-blue-500/25 px-1.5 py-0.5 text-[9px] font-bold text-blue-300">
-                              NEEDED
+                          {isReturning ? (
+                            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                              RTB
                             </span>
+                          ) : (
+                            isPrimaryMatch && (
+                              <span className="rounded bg-blue-500/25 px-1.5 py-0.5 text-[9px] font-bold text-blue-300">
+                                NEEDED
+                              </span>
+                            )
                           )}
                         </div>
 
